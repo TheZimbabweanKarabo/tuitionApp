@@ -1,0 +1,12 @@
+{
+  "name": "tuition-app",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev:web": "pnpm --filter @tuition/web dev",
+    "dev:app": "pnpm --filter @tuition/app start",
+    "dev:back": "pnpm --filter @tuition/back dev",
+    "build:web": "pnpm --filter @tuition/web build",
+    "build:back": "pnpm --filter @tuition/back build"
+  }
+}
