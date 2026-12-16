@@ -1,0 +1,162 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.card {
+  --card-pad: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cardHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardTitle {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.35px;
+}
+
+.cardSub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.typeSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+  border: 1px solid var(--border);
+}
+
+.typeButton {
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.typeButtonActive {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.assignHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panelSearch {
+  background: var(--paper);
+  border: 1px solid var(--border);
+}
+
+.subjectList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subjectOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1.5px solid transparent;
+  text-align: left;
+  transition: border-color 140ms ease;
+}
+
+.subjectOption:hover {
+  border-color: var(--border-strong);
+}
+
+.subjectOptionActive {
+  border-color: var(--ink);
+}
+
+.radio {
+  color: var(--muted);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.subjectOptionActive .radio {
+  color: var(--ink);
+}
+
+.subjectCopy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.subjectName {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.subjectMeta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 960px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .fieldGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,122 +1,122 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "./app/AppShell";
+import StudentHomePage from "./pages/student/StudentHomePage";
+import StudentSubjectsPage from "./pages/student/StudentSubjectsPage";
+import StudentGradesPage from "./pages/student/StudentGradesPage";
+import StudentAgendaPage from "./pages/student/StudentAgendaPage";
+import StudentSubjectPage from "./pages/student/StudentSubjectPage";
+import StudentAssignmentPage from "./pages/student/StudentAssignmentPage";
+import TeacherHomePage from "./pages/teacher/TeacherHomePage";
+import TeacherSubjectsPage from "./pages/teacher/TeacherSubjectsPage";
+import TeacherGradingPage from "./pages/teacher/TeacherGradingPage";
+import TeacherSubjectPage from "./pages/teacher/TeacherSubjectPage";
+import TeacherUploadPage from "./pages/teacher/TeacherUploadPage";
+import TeacherGradeSelectPage from "./pages/teacher/TeacherGradeSelectPage";
+import TeacherGradeEntryPage from "./pages/teacher/TeacherGradeEntryPage";
+import TeacherSubmissionsPage from "./pages/teacher/TeacherSubmissionsPage";
+import TeacherSubmissionPage from "./pages/teacher/TeacherSubmissionPage";
+import TeacherSettingsPage from "./pages/teacher/TeacherSettingsPage";
+import AdminInstancesPage from "./pages/admin/AdminInstancesPage";
+import AdminCreateInstancePage from "./pages/admin/AdminCreateInstancePage";
+import AdminAssignPage from "./pages/admin/AdminAssignPage";
+import AdminPeoplePage from "./pages/admin/AdminPeoplePage";
+import AdminCreateProfilePage from "./pages/admin/AdminCreateProfilePage";
+import AdminManageProfilePage from "./pages/admin/AdminManageProfilePage";
 
-function App() {
-  const [count, setCount] = useState(0)
-
+export default function App() {
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<Navigate to="/student/home" replace />} />
 
-      <div className="ticks"></div>
+          <Route path="student">
+            <Route index element={<Navigate to="/student/home" replace />} />
+            <Route path="home" element={<StudentHomePage />} />
+            <Route path="subjects" element={<StudentSubjectsPage />} />
+            <Route path="grades" element={<StudentGradesPage />} />
+            <Route path="agenda" element={<StudentAgendaPage />} />
+            <Route
+              path="subjects/:subjectId"
+              element={<StudentSubjectPage />}
+            />
+            <Route
+              path="subjects/:subjectId/:tab"
+              element={<StudentSubjectPage />}
+            />
+            <Route
+              path="subjects/:subjectId/assignments/:assignmentId"
+              element={<StudentAssignmentPage />}
+            />
+          </Route>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+          <Route path="teacher">
+            <Route index element={<Navigate to="/teacher/home" replace />} />
+            <Route path="home" element={<TeacherHomePage />} />
+            <Route path="subjects" element={<TeacherSubjectsPage />} />
+            <Route path="grading" element={<TeacherGradingPage />} />
+            <Route
+              path="subject/:subjectId"
+              element={<TeacherSubjectPage />}
+            />
+            <Route
+              path="subject/:subjectId/:tab"
+              element={<TeacherSubjectPage />}
+            />
+            <Route
+              path="upload/:subjectId/:mode"
+              element={<TeacherUploadPage />}
+            />
+            <Route
+              path="grade-select/:subjectId"
+              element={<TeacherGradeSelectPage />}
+            />
+            <Route
+              path="grade-entry/:subjectId/:assessmentId"
+              element={<TeacherGradeEntryPage />}
+            />
+            <Route
+              path="submissions/:subjectId/:assignmentId"
+              element={<TeacherSubmissionsPage />}
+            />
+            <Route
+              path="submission/:subjectId/:assignmentId/:studentId"
+              element={<TeacherSubmissionPage />}
+            />
+            <Route
+              path="settings/:subjectId"
+              element={<TeacherSettingsPage />}
+            />
+          </Route>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+          <Route path="admin">
+            <Route index element={<Navigate to="/admin/instances" replace />} />
+            <Route path="instances" element={<AdminInstancesPage />} />
+            <Route
+              path="instances/new"
+              element={<AdminCreateInstancePage />}
+            />
+            <Route
+              path="instances/:instanceId/assignments"
+              element={<AdminAssignPage />}
+            />
+            <Route path="people" element={<AdminPeoplePage />} />
+            <Route
+              path="profiles/new"
+              element={<AdminCreateProfilePage />}
+            />
+            <Route
+              path="profiles/:personId"
+              element={<AdminManageProfilePage />}
+            />
+          </Route>
+
+          <Route
+            path="*"
+            element={<Navigate to="/student/home" replace />}
+          />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
 }
-
-export default App

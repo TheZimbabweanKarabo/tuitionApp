@@ -1,0 +1,131 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.card {
+  --card-pad: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardTitle {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.35px;
+}
+
+.cardSub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+}
+
+.select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.addRow > button {
+  flex-shrink: 0;
+}
+
+.subjectList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assignedCard {
+  --card-pad: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.assignedCopy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assignedName {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.assignedMeta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.signInHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.signInText {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .addRow {
+    flex-wrap: wrap;
+  }
+
+  .select {
+    flex-basis: 100%;
+  }
+}

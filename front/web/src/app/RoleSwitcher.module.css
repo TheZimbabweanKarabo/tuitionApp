@@ -1,0 +1,118 @@
+.root {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 14px 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  transition: background 140ms ease;
+}
+
+.pill:hover {
+  background: var(--surface-muted);
+}
+
+.pillAvatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.pillName {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--muted);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 250px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  z-index: 50;
+}
+
+.menuLabel {
+  padding: 6px 10px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.menuItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.menuItem:hover {
+  background: var(--surface);
+}
+
+.menuItemActive {
+  background: var(--surface);
+}
+
+.menuAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.menuCopy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menuName {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.menuSub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}

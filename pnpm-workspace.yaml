@@ -2,3 +2,4 @@ packages:
   - "front/app"
   - "front/web"
   - "back"
+  - "packages/shared"

@@ -1,0 +1,59 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  --card-pad: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kindIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.meta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .card {
+    flex-wrap: wrap;
+  }
+
+  .copy {
+    flex-basis: calc(100% - 120px);
+  }
+}

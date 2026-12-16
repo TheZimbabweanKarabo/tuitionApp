@@ -1,0 +1,88 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.panel {
+  --card-pad: 14px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.personRow {
+  --card-pad: 13px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.name {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.meta {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.metaBlocked {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.metaArchived {
+  color: var(--muted-light);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .personRow {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .copy {
+    flex-basis: calc(100% - 60px);
+  }
+
+  .actions {
+    padding-left: 52px;
+  }
+}
