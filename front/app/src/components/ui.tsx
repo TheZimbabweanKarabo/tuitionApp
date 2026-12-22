@@ -435,6 +435,81 @@ export function SubjectIconTile({
   );
 }
 
+export interface SubjectSelectorOption {
+  id: string;
+  label: string;
+  icon: SubjectIcon;
+  color: SubjectColor;
+}
+
+export function SubjectSelector({
+  options,
+  value,
+  onChange,
+  label = "Subject",
+}: {
+  options: SubjectSelectorOption[];
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+}) {
+  return (
+    <View style={styles.subjectSelector}>
+      <Text style={styles.subjectSelectorLabel}>{label}</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.subjectSelectorRow}
+      >
+        {options.map((option) => {
+          const active = option.id === value;
+          const tone = subjectTones[option.color];
+          return (
+            <Pressable
+              key={option.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onChange(option.id)}
+              style={[
+                styles.subjectChip,
+                active ? styles.subjectChipActive : styles.subjectChipInactive,
+              ]}
+            >
+              <View
+                style={[
+                  styles.subjectChipIcon,
+                  {
+                    backgroundColor: active
+                      ? "rgba(255, 255, 255, 0.16)"
+                      : tone.bg,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={subjectIconMap[option.icon]}
+                  size={14}
+                  color={active ? colors.white : tone.fg}
+                />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.subjectChipText,
+                  active
+                    ? styles.subjectChipTextActive
+                    : styles.subjectChipTextInactive,
+                ]}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
 export function FilterChips({
   options,
   value,
@@ -876,6 +951,50 @@ const styles = StyleSheet.create({
   subjectIconTile: {
     alignItems: "center",
     justifyContent: "center",
+  },
+  subjectSelector: {
+    gap: spacing.xs,
+  },
+  subjectSelectorLabel: {
+    ...typography.tiny,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  subjectSelectorRow: {
+    gap: spacing.xs,
+    paddingRight: spacing.lg,
+  },
+  subjectChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingLeft: 6,
+    paddingRight: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  subjectChipActive: {
+    backgroundColor: colors.ink,
+  },
+  subjectChipInactive: {
+    backgroundColor: colors.surface,
+  },
+  subjectChipIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  subjectChipText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  subjectChipTextActive: {
+    color: colors.white,
+  },
+  subjectChipTextInactive: {
+    color: colors.text,
   },
   chipsRow: {
     gap: spacing.xs,

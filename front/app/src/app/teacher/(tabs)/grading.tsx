@@ -1,26 +1,50 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  currentTeacher,
   getSubject,
   teacherAssessments,
+  teacherAssignedSubjectIds,
 } from "@tuition/shared";
 import {
   Badge,
   BrandHeader,
   Button,
   Card,
+  EmptyState,
   PageTitle,
   Screen,
   SectionHeading,
   SubjectIconTile,
+  SubjectSelector,
 } from "../../../components/ui";
 import { colors, spacing, typography } from "../../../theme";
 
+const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
+  const subject = getSubject(subjectId);
+  return {
+    id: subject.id,
+    label: subject.displayName,
+    icon: subject.icon,
+    color: subject.color,
+  };
+});
+
 export default function TeacherGradingScreen() {
   const router = useRouter();
-  const math = getSubject("math-a");
+  const [selectedSubjectId, setSelectedSubjectId] = useState(
+    teacherAssignedSubjectIds[0] ?? "math-a",
+  );
+  const selectedSubject = getSubject(selectedSubjectId);
+  const assessments = teacherAssessments.filter(
+    (assessment) => assessment.subjectId === selectedSubjectId,
+  );
+  const ungradedCount = assessments.reduce(
+    (total, assessment) =>
+      total + (assessment.totalCount - assessment.gradedCount),
+    0,
+  );
 
   return (
     <Screen>
@@ -29,29 +53,49 @@ export default function TeacherGradingScreen() {
         title="Grading"
         subtitle="Review scores and grade submissions across your subjects"
       />
+      <SubjectSelector
+        options={subjectOptions}
+        value={selectedSubjectId}
+        onChange={setSelectedSubjectId}
+      />
       <Card style={styles.summaryCard}>
         <View style={styles.summaryIcon}>
           <Ionicons name="create-outline" size={20} color={colors.text} />
         </View>
         <View style={styles.summaryCopy}>
           <Text style={styles.summaryTitle}>
-            {currentTeacher.submissionsToGrade} submissions to grade
+            {assessments.length
+              ? `${ungradedCount} ${
+                  ungradedCount === 1 ? "submission" : "submissions"
+                } to grade`
+              : "No assessments yet"}
           </Text>
           <Text style={styles.summaryMeta}>
-            Mathematics — Batch A needs attention first.
+            {assessments.length
+              ? ungradedCount
+                ? `${selectedSubject.displayName} needs attention first.`
+                : `${selectedSubject.displayName} is fully graded.`
+              : `${selectedSubject.displayName} has no assessments to grade.`}
           </Text>
         </View>
       </Card>
 
-      <SectionHeading title="Assessments" meta={`${teacherAssessments.length} total`} />
-      <View style={styles.list}>
-        {teacherAssessments.map((assessment) => (
-          <Card key={assessment.id} style={styles.card}>
-            <SubjectIconTile icon={math.icon} color={math.color} />
+      <SectionHeading
+        title="Assessments"
+        meta={`${assessments.length} total`}
+      />
+      {assessments.length ? (
+        <View style={styles.list}>
+          {assessments.map((assessment) => (
+            <Card key={assessment.id} style={styles.card}>
+              <SubjectIconTile
+                icon={selectedSubject.icon}
+                color={selectedSubject.color}
+              />
             <View style={styles.copy}>
               <Text style={styles.title}>{assessment.title}</Text>
               <Text style={styles.meta}>
-                {math.displayName} • {assessment.gradedCount}/
+                {selectedSubject.displayName} • {assessment.gradedCount}/
                 {assessment.totalCount} graded
               </Text>
               <Badge
@@ -62,15 +106,22 @@ export default function TeacherGradingScreen() {
             <Button
               label="Open"
               size="sm"
-              onPress={() =>
-                router.push(
-                  `/teacher/grade-entry/math-a/${assessment.id}`,
-                )
-              }
-            />
-          </Card>
-        ))}
-      </View>
+                onPress={() =>
+                  router.push(
+                    `/teacher/grade-entry/${selectedSubject.id}/${assessment.id}`,
+                  )
+                }
+              />
+            </Card>
+          ))}
+        </View>
+      ) : (
+        <EmptyState
+          icon="clipboard-outline"
+          title="No assessments yet"
+          message={`${selectedSubject.displayName} doesn't have any assessments to grade yet.`}
+        />
+      )}
     </Screen>
   );
 }

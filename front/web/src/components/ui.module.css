@@ -225,6 +225,59 @@
   border: 1px solid var(--border);
 }
 
+.subjectSelectField {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.subjectSelectLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.subjectSelectControl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 13px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  transition: background 140ms ease;
+}
+
+.subjectSelectControl:hover {
+  background: var(--surface-muted);
+}
+
+.subjectSelectControl:focus-within {
+  box-shadow: 0 0 0 2px rgba(11, 11, 12, 0.14);
+}
+
+.subjectSelectInput {
+  appearance: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  padding: 0 22px 0 0;
+  max-width: 230px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.subjectSelectChevron {
+  position: absolute;
+  right: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
 .sectionHeading {
   display: flex;
   align-items: center;
@@ -612,6 +665,7 @@
 }
 
 .pageHeader {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -664,6 +718,38 @@
   padding-top: 1px;
 }
 
+.roleSlot {
+  display: flex;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1180px) {
+  .headerLeft {
+    flex-basis: 100%;
+    padding-right: 168px;
+  }
+
+  .headerRight {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  .headerRightSolo {
+    flex-basis: auto;
+    width: auto;
+  }
+
+  .headerRight:not(.headerRightSolo) {
+    width: 100%;
+  }
+
+  .roleSlot {
+    position: absolute;
+    top: 1px;
+    right: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .pageTitle {
     font-size: 27px;
@@ -674,7 +760,7 @@
     margin-bottom: 18px;
   }
 
-  .headerRight {
+  .headerRight:not(.headerRightSolo) {
     width: 100%;
     justify-content: flex-start;
   }

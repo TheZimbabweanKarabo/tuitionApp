@@ -2,7 +2,10 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { getSubject } from "@tuition/shared";
+import {
+  getSubject,
+  teacherAssignedSubjectIds,
+} from "@tuition/shared";
 import {
   Button,
   Card,
@@ -10,6 +13,7 @@ import {
   Field,
   Notice,
   Screen,
+  SubjectSelector,
   Toggle,
 } from "../../../../../components/ui";
 import { useGoBack } from "../../../../../lib/navigation";
@@ -33,9 +37,22 @@ function parseMode(value?: string): UploadMode {
   return "notes";
 }
 
+const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
+  const subject = getSubject(subjectId);
+  return {
+    id: subject.id,
+    label: subject.displayName,
+    icon: subject.icon,
+    color: subject.color,
+  };
+});
+
 export default function TeacherUploadScreen() {
   const params = useLocalSearchParams<{ subjectId: string; mode?: string }>();
-  const subject = getSubject(String(params.subjectId));
+  const [selectedSubjectId, setSelectedSubjectId] = useState(
+    String(params.subjectId),
+  );
+  const subject = getSubject(selectedSubjectId);
   const goBack = useGoBack(`/teacher/subject/${subject.id}`);
   const [mode, setMode] = useState<UploadMode>(parseMode(params.mode));
 
@@ -54,8 +71,19 @@ export default function TeacherUploadScreen() {
 
   useEffect(() => {
     setMode(parseMode(params.mode));
+    setSelectedSubjectId(String(params.subjectId));
     setNotice(null);
-  }, [params.mode]);
+  }, [params.mode, params.subjectId]);
+
+  const changeSubject = (subjectId: string) => {
+    setSelectedSubjectId(subjectId);
+    setTitle("");
+    setDescription("");
+    setHeadline("");
+    setMessage("");
+    setAttachment(null);
+    setNotice(null);
+  };
 
   const heading =
     mode === "notes"
@@ -110,6 +138,11 @@ export default function TeacherUploadScreen() {
         title={heading}
         subtitle={`${subject.displayName} • ${subject.term}`}
         onBack={goBack}
+      />
+      <SubjectSelector
+        options={subjectOptions}
+        value={subject.id}
+        onChange={changeSubject}
       />
       <View style={styles.modeTabs}>
         {modes.map((item) => {

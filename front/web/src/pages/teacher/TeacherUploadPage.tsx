@@ -2,7 +2,11 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ClipboardList, FileText, Megaphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { getSubject, type SubjectInstance } from "@tuition/shared";
+import {
+  getSubject,
+  teacherAssignedSubjectIds,
+  type SubjectInstance,
+} from "@tuition/shared";
 import {
   Button,
   Card,
@@ -10,6 +14,7 @@ import {
   FileDropzone,
   Notice,
   PageHeader,
+  SubjectSelect,
   Toggle,
 } from "../../components/ui";
 import styles from "./TeacherUploadPage.module.css";
@@ -49,6 +54,15 @@ function TeacherUploadForm({
 }) {
   const navigate = useNavigate();
   const backTo = `/teacher/subject/${subject.id}/content`;
+  const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
+    const option = getSubject(subjectId);
+    return {
+      id: option.id,
+      label: option.displayName,
+      icon: option.icon,
+      color: option.color,
+    };
+  });
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -119,6 +133,15 @@ function TeacherUploadForm({
         backTo={backTo}
         title={heading}
         subtitle={`${subject.displayName} • ${subject.term}`}
+        tools={
+          <SubjectSelect
+            options={subjectOptions}
+            value={subject.id}
+            onChange={(subjectId) =>
+              navigate(`/teacher/upload/${subjectId}/${mode}`)
+            }
+          />
+        }
       />
 
       <div className={styles.modeTabs}>

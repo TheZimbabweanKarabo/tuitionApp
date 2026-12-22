@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Info,
   Search,
   UploadCloud,
@@ -41,6 +42,59 @@ export function SubjectIconTile({
     >
       <Icon size={Math.round(size * 0.5)} strokeWidth={2} />
     </span>
+  );
+}
+
+export interface SubjectSelectOption {
+  id: string;
+  label: string;
+  icon: SubjectIcon;
+  color: SubjectColor;
+}
+
+export function SubjectSelect({
+  options,
+  value,
+  onChange,
+  label = "Subject",
+  className,
+}: {
+  options: SubjectSelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+  className?: string;
+}) {
+  const selected = options.find((option) => option.id === value) ?? options[0];
+  if (!selected) return null;
+  return (
+    <label className={cx(styles.subjectSelectField, className)}>
+      <span className={styles.subjectSelectLabel}>{label}</span>
+      <span className={styles.subjectSelectControl}>
+        <SubjectIconTile
+          icon={selected.icon}
+          color={selected.color}
+          size={26}
+        />
+        <select
+          className={styles.subjectSelectInput}
+          value={selected.id}
+          onChange={(event) => onChange(event.target.value)}
+          aria-label={label}
+        >
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          size={15}
+          strokeWidth={2.2}
+          className={styles.subjectSelectChevron}
+        />
+      </span>
+    </label>
   );
 }
 
@@ -502,9 +556,16 @@ export function PageHeader({
           {subtitle ? <p className={styles.pageSubtitle}>{subtitle}</p> : null}
         </div>
       </div>
-      <div className={styles.headerRight}>
+      <div
+        className={cx(
+          styles.headerRight,
+          !tools && !actions && styles.headerRightSolo,
+        )}
+      >
         {tools}
-        <RoleSwitcher />
+        <div className={styles.roleSlot}>
+          <RoleSwitcher />
+        </div>
         {actions}
       </div>
     </header>
