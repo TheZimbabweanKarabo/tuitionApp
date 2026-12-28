@@ -3,11 +3,6 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  currentStudent,
-  getSubject,
-  subjectInstances,
-} from "@tuition/shared";
-import {
   BrandHeader,
   Button,
   Card,
@@ -19,23 +14,25 @@ import {
   SearchField,
   SubjectIconTile,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import { colors, spacing, typography } from "../../../theme";
 
 export default function StudentSubjectsScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const [query, setQuery] = useState("");
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+  const term = snapshot.subjects[0]?.term ?? "your current term";
 
-  const subjects = currentStudent.subjectIds
-    .map(getSubject)
-    .filter((subject) =>
-      `${subject.displayName} ${subject.teacher} ${subject.term}`
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    );
+  const subjects = snapshot.subjects.filter((subject) =>
+    `${subject.displayName} ${subject.teacher} ${subject.term}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
 
   const openSubject = (subjectId: string) => {
-    const subject = getSubject(subjectId);
+    const subject = snapshot.subjects.find((item) => item.id === subjectId);
+    if (!subject) return;
     if (subject.status === "locked") {
       setLockedNotice(
         `${subject.displayName} is locked while your teacher updates grades.`,
@@ -56,7 +53,7 @@ export default function StudentSubjectsScreen() {
       />
       <PageTitle
         title="All Subjects"
-        subtitle={`${currentStudent.subjectIds.length} enrolled subject instances for Fall 2026`}
+        subtitle={`${snapshot.subjects.length} enrolled subject instances for ${term}`}
       />
       <SearchField
         value={query}

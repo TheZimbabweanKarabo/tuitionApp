@@ -8,11 +8,12 @@ import {
   KeyRound,
   Plus,
 } from "lucide-react";
+import type { DirectoryPerson, SubjectInstance } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
 import {
-  getDirectoryPerson,
-  getSubject,
-  subjectInstances,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Avatar,
   Badge,
@@ -28,37 +29,64 @@ import styles from "./AdminManageProfilePage.module.css";
 
 export default function AdminManageProfilePage() {
   const params = useParams<{ personId: string }>();
-  const person = getDirectoryPerson(params.personId ?? "elena-vance");
+  const snapshot = useWorkspaceSnapshot();
+  const person = snapshot.directoryPeople.find(
+    (item) => item.id === params.personId,
+  );
+
+  if (!person) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/admin/people"
+          title="Profile unavailable"
+          subtitle="This faculty or student account could not be found."
+        />
+        <EmptyState
+          icon={BookOpen}
+          title="Profile not found"
+          message="Return to the directory and choose another person."
+        />
+      </div>
+    );
+  }
+
+  return (
+    <AdminManageProfileContent
+      key={person.id}
+      person={person}
+      subjects={snapshot.subjects}
+    />
+  );
+}
+
+function AdminManageProfileContent({
+  person,
+  subjects,
+}: {
+  person: DirectoryPerson;
+  subjects: SubjectInstance[];
+}) {
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const archived = person.status === "Archived";
 
   const [assignedIds, setAssignedIds] = useState<string[]>(
     person.assignedSubjectIds,
   );
-  const [selectedAddId, setSelectedAddId] = useState(() => {
-    const preferred = subjectInstances.find(
-      (subject) =>
-        subject.id === "linear-algebra-a" &&
-        !person.assignedSubjectIds.includes(subject.id),
-    );
-    return (
-      preferred?.id ??
-      subjectInstances.find(
-        (subject) => !person.assignedSubjectIds.includes(subject.id),
-      )?.id ??
-      ""
-    );
-  });
+  const [selectedAddId, setSelectedAddId] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [signInAllowed, setSignInAllowed] = useState(
     person.status === "Active",
   );
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
   } | null>(null);
 
-  const availableSubjects = subjectInstances.filter(
+  const availableSubjects = subjects.filter(
     (subject) => !assignedIds.includes(subject.id),
   );
   const activeAddId = availableSubjects.some(
@@ -66,7 +94,9 @@ export default function AdminManageProfilePage() {
   )
     ? selectedAddId
     : (availableSubjects[0]?.id ?? "");
-  const assignedSubjects = assignedIds.map(getSubject);
+  const assignedSubjects = assignedIds
+    .map((id) => subjects.find((subject) => subject.id === id))
+    .filter((subject): subject is SubjectInstance => Boolean(subject));
   const sectionLabel =
     person.role === "Faculty" ? "Assigned Subjects" : "Enrolled Subjects";
 
@@ -81,26 +111,113 @@ export default function AdminManageProfilePage() {
       ? "success"
       : "danger";
 
-  const addSubject = () => {
-    if (!activeAddId) return;
-    const subject = getSubject(activeAddId);
-    setAssignedIds((prev) => [...prev, activeAddId]);
-    setNotice({
-      text: `${subject.displayName} added to ${person.name}'s subjects.`,
-      tone: "success",
-    });
+  const addSubject = async () => {
+    if (!activeAccount || saving || !activeAddId) return;
+    const userId = activeAccount.user.id;
+    setSaving(true);
+    setNotice(null);
+    try {
+      if (person.role === "Faculty") {
+        const detail = await request<{
+          teachers: Array<{ teacherId: string; isLead: boolean }>;
+        }>(userId, `/subjects/instances/${activeAddId}`);
+        const existingIds = detail.teachers.map((teacher) => teacher.teacherId);
+        const lead = detail.teachers.find((teacher) => teacher.isLead);
+        const teacherIds = Array.from(new Set([...existingIds, person.id]));
+        await request(userId, `/subjects/instances/${activeAddId}/teachers`, {
+          method: "PUT",
+          body: {
+            teacherIds,
+            leadTeacherId: lead?.teacherId ?? teacherIds[0] ?? null,
+          },
+        });
+      } else {
+        const current = await request<{
+          items: Array<{ studentId: string }>;
+        }>(userId, `/instances/${activeAddId}/enrollments`);
+        const studentIds = Array.from(
+          new Set([...current.items.map((item) => item.studentId), person.id]),
+        );
+        await request(userId, `/instances/${activeAddId}/enrollments`, {
+          method: "PUT",
+          body: { studentIds },
+        });
+      }
+      await reload();
+      setAssignedIds((prev) =>
+        prev.includes(activeAddId) ? prev : [...prev, activeAddId],
+      );
+      setNotice({
+        text: `${subjects.find((subject) => subject.id === activeAddId)?.displayName ?? "Subject"} added to ${person.name}'s subjects.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not assign the subject.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const removeSubject = (subjectId: string) => {
-    const subject = getSubject(subjectId);
-    setAssignedIds((prev) => prev.filter((id) => id !== subjectId));
-    setNotice({
-      text: `${subject.displayName} removed from ${person.name}'s subjects.`,
-      tone: "success",
-    });
+  const removeSubject = async (subjectId: string) => {
+    if (!activeAccount || saving) return;
+    const userId = activeAccount.user.id;
+    setSaving(true);
+    setNotice(null);
+    try {
+      if (person.role === "Faculty") {
+        const detail = await request<{
+          teachers: Array<{ teacherId: string; isLead: boolean }>;
+        }>(userId, `/subjects/instances/${subjectId}`);
+        const remaining = detail.teachers.filter(
+          (teacher) => teacher.teacherId !== person.id,
+        );
+        const teacherIds = remaining.map((teacher) => teacher.teacherId);
+        await request(userId, `/subjects/instances/${subjectId}/teachers`, {
+          method: "PUT",
+          body: {
+            teacherIds,
+            leadTeacherId: teacherIds[0] ?? null,
+          },
+        });
+      } else {
+        const current = await request<{
+          items: Array<{ studentId: string }>;
+        }>(userId, `/instances/${subjectId}/enrollments`);
+        const studentIds = current.items
+          .map((item) => item.studentId)
+          .filter((studentId) => studentId !== person.id);
+        await request(userId, `/instances/${subjectId}/enrollments`, {
+          method: "PUT",
+          body: { studentIds },
+        });
+      }
+      await reload();
+      setAssignedIds((prev) => prev.filter((id) => id !== subjectId));
+      setNotice({
+        text: `${subjects.find((subject) => subject.id === subjectId)?.displayName ?? "Subject"} removed from ${person.name}'s subjects.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not remove the subject.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const updatePassword = () => {
+  const updatePassword = async () => {
+    if (!activeAccount || saving) return;
     if (!newPassword || newPassword.length < 8) {
       setNotice({
         text: "Enter a new password with at least 8 characters.",
@@ -112,23 +229,61 @@ export default function AdminManageProfilePage() {
       setNotice({ text: "Passwords do not match.", tone: "neutral" });
       return;
     }
-    setNewPassword("");
-    setConfirmPassword("");
-    setNotice({
-      text: `Password updated for ${person.name}.`,
-      tone: "success",
-    });
+    setSaving(true);
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/users/${person.id}`, {
+        method: "PATCH",
+        body: { password: newPassword },
+      });
+      setNewPassword("");
+      setConfirmPassword("");
+      setNotice({
+        text: `Password updated for ${person.name}.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not update the password.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const toggleSignIn = () => {
+  const toggleSignIn = async () => {
+    if (!activeAccount || saving) return;
     const next = !signInAllowed;
-    setSignInAllowed(next);
-    setNotice({
-      text: next
-        ? `Sign-in access restored for ${person.name}.`
-        : `Sign-in access blocked for ${person.name}.`,
-      tone: next ? "success" : "neutral",
-    });
+    setSaving(true);
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/users/${person.id}/status`, {
+        method: "POST",
+        body: { status: next ? "active" : "closed" },
+      });
+      await reload();
+      setSignInAllowed(next);
+      setNotice({
+        text: next
+          ? `Sign-in access restored for ${person.name}.`
+          : `Sign-in access blocked for ${person.name}.`,
+        tone: next ? "success" : "neutral",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not update sign-in access.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -186,7 +341,7 @@ export default function AdminManageProfilePage() {
               className={styles.select}
               value={activeAddId}
               aria-label="Select subject instance to add"
-              disabled={availableSubjects.length === 0}
+              disabled={availableSubjects.length === 0 || saving}
               onChange={(event) => setSelectedAddId(event.target.value)}
             >
               {availableSubjects.length ? (
@@ -203,8 +358,8 @@ export default function AdminManageProfilePage() {
               label="Add Subject"
               icon={Plus}
               size="sm"
-              disabled={!activeAddId}
-              onClick={addSubject}
+              disabled={!activeAddId || saving}
+              onClick={() => void addSubject()}
             />
           </div>
 
@@ -234,7 +389,8 @@ export default function AdminManageProfilePage() {
                     icon={CircleMinus}
                     size="sm"
                     variant="dangerSoft"
-                    onClick={() => removeSubject(subject.id)}
+                    disabled={saving}
+                    onClick={() => void removeSubject(subject.id)}
                   />
                 </Card>
               ))
@@ -271,10 +427,11 @@ export default function AdminManageProfilePage() {
               type="password"
             />
             <Button
-              label="Update Password"
+              label={saving ? "Updating…" : "Update Password"}
               icon={KeyRound}
               fullWidth
-              onClick={updatePassword}
+              disabled={saving}
+              onClick={() => void updatePassword()}
             />
           </Card>
 
@@ -307,8 +464,8 @@ export default function AdminManageProfilePage() {
                     : "primary"
               }
               fullWidth
-              disabled={archived}
-              onClick={toggleSignIn}
+              disabled={archived || saving}
+              onClick={() => void toggleSignIn()}
             />
           </Card>
         </div>

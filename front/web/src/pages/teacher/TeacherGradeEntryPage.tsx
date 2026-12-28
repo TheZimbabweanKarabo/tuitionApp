@@ -1,11 +1,16 @@
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Minus, Plus, Search, Undo2 } from "lucide-react";
-import {
-  getSubject,
-  mathClassRoster,
-  teacherAssessments,
+import type {
+  StudentRosterPerson,
+  SubjectInstance,
+  TeacherAssessment,
 } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Avatar,
   Button,
@@ -20,43 +25,122 @@ import styles from "./TeacherGradeEntryPage.module.css";
 
 export default function TeacherGradeEntryPage() {
   const params = useParams<{ subjectId: string; assessmentId: string }>();
-  const [searchParams] = useSearchParams();
-  const subject = getSubject(params.subjectId ?? "math-a");
-  const assessmentId = params.assessmentId ?? "midterm-examination";
-  const assessment = teacherAssessments.find(
-    (item) => item.id === assessmentId,
+  const snapshot = useWorkspaceSnapshot();
+  const subject = snapshot.subjects.find(
+    (item) => item.id === params.subjectId,
   );
-  const customName = searchParams.get("name") ?? "";
-  const customMax = Number(searchParams.get("max")) || 100;
-  const title = assessment?.title ?? (customName || "New Assessment");
-  const maxScore = assessment?.maxScore ?? customMax;
+  const assessment = snapshot.teacherAssessments.find(
+    (item) => item.id === params.assessmentId,
+  );
+  const roster = subject
+    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    : [];
 
-  const initialScores: Record<string, number | null> = assessment
-    ? { ...assessment.scores }
-    : Object.fromEntries(mathClassRoster.map((student) => [student.id, null]));
+  if (!subject || !assessment) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/teacher/subjects"
+          title="Assessment unavailable"
+          subtitle="This assessment could not be found for your account."
+        />
+        <EmptyState
+          icon={Search}
+          title="Assessment not found"
+          message="Choose a subject and assessment from the grading queue."
+        />
+      </div>
+    );
+  }
 
+  return (
+    <TeacherGradeEntryContent
+      key={assessment.id}
+      subject={subject}
+      assessment={assessment}
+      roster={roster}
+    />
+  );
+}
+
+function TeacherGradeEntryContent({
+  subject,
+  assessment,
+  roster,
+}: {
+  subject: SubjectInstance;
+  assessment: TeacherAssessment;
+  roster: StudentRosterPerson[];
+}) {
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const enrollments = snapshot.enrollmentsBySubject[subject.id] ?? [];
+
+  const initialScores: Record<string, number | null> = Object.fromEntries(
+    roster.map((student) => [student.id, assessment.scores[student.id] ?? null]),
+  );
   const [scores, setScores] = useState<Record<string, number | null>>(initialScores);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const roster = mathClassRoster.filter((student) =>
+  const filteredRoster = roster.filter((student) =>
     `${student.name} ${student.directoryId}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
 
   const updateScore = (studentId: string, next: number) => {
-    const clamped = Math.max(0, Math.min(maxScore, next));
+    const clamped = Math.max(0, Math.min(assessment.maxScore, next));
     setScores((prev) => ({ ...prev, [studentId]: clamped }));
     setNotice(null);
+  };
+
+  const saveGrades = async () => {
+    if (!activeAccount) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const payload = roster
+        .map((student) => {
+          const enrollment = enrollments.find(
+            (item) => item.studentId === student.id,
+          );
+          if (!enrollment) return null;
+          return {
+            enrollmentId: enrollment.id,
+            score: scores[student.id] ?? null,
+          };
+        })
+        .filter(
+          (
+            row,
+          ): row is { enrollmentId: string; score: number | null } =>
+            row !== null,
+        );
+      await request(
+        activeAccount.user.id,
+        `/assessments/${assessment.id}/scores`,
+        { method: "PUT", body: { scores: payload } },
+      );
+      await reload();
+      setNotice(`Grades saved for ${assessment.title}.`);
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not save grades.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className={styles.page}>
       <PageHeader
         backTo={`/teacher/grade-select/${subject.id}`}
-        title={title}
-        subtitle={`${subject.displayName} • ${maxScore} pts max`}
+        title={assessment.title}
+        subtitle={`${subject.displayName} • ${assessment.maxScore} pts max`}
       />
 
       <div className={styles.toolbar}>
@@ -81,8 +165,8 @@ export default function TeacherGradeEntryPage() {
       {notice ? <Notice>{notice}</Notice> : null}
 
       <div className={styles.list}>
-        {roster.length ? (
-          roster.map((student) => {
+        {filteredRoster.length ? (
+          filteredRoster.map((student) => {
             const score = scores[student.id] ?? null;
             return (
               <Card key={student.id} className={styles.card}>
@@ -136,10 +220,11 @@ export default function TeacherGradeEntryPage() {
 
       <div className={styles.footer}>
         <Button
-          label="Save Grades"
+          label={saving ? "Saving…" : "Save Grades"}
           size="lg"
           fullWidth
-          onClick={() => setNotice(`Grades saved for ${title}.`)}
+          disabled={saving || roster.length === 0}
+          onClick={() => void saveGrades()}
         />
       </div>
     </div>

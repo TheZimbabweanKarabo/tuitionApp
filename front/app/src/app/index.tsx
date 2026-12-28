@@ -1,7 +1,10 @@
 import { Redirect } from "expo-router";
-import { useDemoRole } from "../context/DemoRoleContext";
+import { useAuth } from "../context/AuthContext";
+import { roleHome } from "../lib/role";
 
 export default function Index() {
-  const { role } = useDemoRole();
-  return <Redirect href={role === "student" ? "/student/home" : "/teacher/home"} />;
+  const { activeAccount } = useAuth();
+  return (
+    <Redirect href={activeAccount ? roleHome[activeAccount.user.role] : "/login"} />
+  );
 }

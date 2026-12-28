@@ -1,17 +1,23 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { CalendarDays, CheckCircle2, MapPin } from "lucide-react";
+import { BookOpen, CalendarDays, CheckCircle2, MapPin } from "lucide-react";
 import {
-  getSubject,
   subjectColorChoices,
   subjectIconChoices,
   type SubjectColor,
   type SubjectIcon,
+  type SubjectInstance,
 } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Field,
   Notice,
   PageHeader,
@@ -25,26 +31,85 @@ import styles from "./TeacherSettingsPage.module.css";
 
 export default function TeacherSettingsPage() {
   const params = useParams<{ subjectId: string }>();
-  const subject = getSubject(params.subjectId ?? "math-a");
+  const snapshot = useWorkspaceSnapshot();
+  const subject = snapshot.subjects.find(
+    (item) => item.id === params.subjectId,
+  );
 
+  if (!subject) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/teacher/subjects"
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+        />
+        <EmptyState
+          icon={BookOpen}
+          title="Subject not found"
+          message="Return to your subjects and choose another instance."
+        />
+      </div>
+    );
+  }
+
+  return <TeacherSettingsForm key={subject.id} subject={subject} />;
+}
+
+function TeacherSettingsForm({ subject }: { subject: SubjectInstance }) {
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const [displayName, setDisplayName] = useState(subject.displayName);
   const [welcomeNote, setWelcomeNote] = useState(subject.welcomeNote);
   const [icon, setIcon] = useState<SubjectIcon>(subject.icon);
   const [color, setColor] = useState<SubjectColor>(subject.color);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
   } | null>(null);
 
-  const save = () => {
+  const save = async () => {
+    if (!activeAccount || saving) return;
     if (!displayName.trim()) {
-      setNotice({ text: "Display name cannot be empty.", tone: "neutral" });
+      setNotice({
+        text: "Display name cannot be empty.",
+        tone: "neutral",
+      });
       return;
     }
-    setNotice({
-      text: "Subject settings saved. Student and teacher cards updated.",
-      tone: "success",
-    });
+    setSaving(true);
+    setNotice(null);
+    try {
+      await request(
+        activeAccount.user.id,
+        `/subjects/instances/${subject.id}`,
+        {
+          method: "PATCH",
+          body: {
+            displayName: displayName.trim(),
+            welcomeNote,
+            iconKey: icon,
+            colorKey: color,
+          },
+        },
+      );
+      await reload();
+      setNotice({
+        text: "Subject settings saved. Student and teacher cards updated.",
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not save subject settings.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -183,11 +248,11 @@ export default function TeacherSettingsPage() {
               </span>
             </div>
             <Button
-              label="Save Changes"
+              label={saving ? "Saving…" : "Save Changes"}
               size="lg"
               fullWidth
-              disabled={!displayName.trim()}
-              onClick={save}
+              disabled={!displayName.trim() || saving}
+              onClick={() => void save()}
             />
           </Card>
         </div>

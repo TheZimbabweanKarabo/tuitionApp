@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import type { SubjectInstance } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
 import {
-  currentTeacher,
-  getSubject,
-  teacherAssignedSubjectIds,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Button,
   Card,
@@ -17,7 +18,10 @@ import styles from "./TeacherSubjectsPage.module.css";
 
 export default function TeacherSubjectsPage() {
   const navigate = useNavigate();
-  const subjects = teacherAssignedSubjectIds.map(getSubject);
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const subjects = snapshot.subjects;
   const [access, setAccess] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
       subjects.map((subject) => [subject.id, subject.status === "open"]),
@@ -25,25 +29,46 @@ export default function TeacherSubjectsPage() {
   );
   const [notice, setNotice] = useState<string | null>(null);
 
-  const toggleAccess = (subjectId: string, name: string, open: boolean) => {
-    setAccess((prev) => ({ ...prev, [subjectId]: open }));
-    setNotice(
-      `Student access ${open ? "opened" : "closed"} for ${name}.`,
-    );
+  const toggleAccess = async (
+    subject: SubjectInstance,
+    open: boolean,
+  ) => {
+    if (!activeAccount) return;
+    setAccess((prev) => ({ ...prev, [subject.id]: open }));
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/subjects/instances/${subject.id}`, {
+        method: "PATCH",
+        body: { status: open ? "open" : "locked" },
+      });
+      setNotice(
+        `Student access ${open ? "opened" : "closed"} for ${subject.displayName}.`,
+      );
+      await reload();
+    } catch (error) {
+      setAccess((prev) => ({ ...prev, [subject.id]: !open }));
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not update student access.",
+      );
+    }
   };
 
   return (
     <div className={styles.page}>
       <PageHeader
         title="My Subjects"
-        subtitle={`Manage student access and batches taught by ${currentTeacher.name}`}
+        subtitle={`Manage student access and batches taught by ${
+          snapshot.teacher?.name ?? snapshot.account.fullName
+        }`}
       />
 
       {notice ? <Notice>{notice}</Notice> : null}
 
       <div className={styles.grid}>
         {subjects.map((subject) => {
-          const open = access[subject.id] ?? false;
+          const open = access[subject.id] ?? subject.status === "open";
           return (
             <Card key={subject.id} className={styles.subjectCard}>
               <div className={styles.topRow}>
@@ -69,9 +94,7 @@ export default function TeacherSubjectsPage() {
                   </span>
                   <Toggle
                     checked={open}
-                    onChange={(value) =>
-                      toggleAccess(subject.id, subject.displayName, value)
-                    }
+                    onChange={(value) => void toggleAccess(subject, value)}
                   />
                 </div>
                 <Button

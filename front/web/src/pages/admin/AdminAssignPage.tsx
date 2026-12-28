@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { CheckCircle2, Circle, Save, Search } from "lucide-react";
+import type { SubjectInstance } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
 import {
-  facultyDirectory,
-  getSubject,
-  studentDirectory,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Avatar,
   Badge,
@@ -18,26 +19,57 @@ import {
 } from "../../components/ui";
 import styles from "./AdminAssignPage.module.css";
 
-const initialEnrolledIds = ["alex-rivera", "maya-patel", "liam-oconnor"];
-
 export default function AdminAssignPage() {
   const params = useParams<{ instanceId: string }>();
-  const subject = getSubject(params.instanceId ?? "math-a");
+  const snapshot = useWorkspaceSnapshot();
+  const subject = snapshot.subjects.find(
+    (item) => item.id === params.instanceId,
+  );
+
+  if (!subject) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/admin/instances"
+          title="Instance unavailable"
+          subtitle="This subject instance could not be found."
+        />
+        <EmptyState
+          icon={Search}
+          title="Instance not found"
+          message="Return to subject instances and choose another batch."
+        />
+      </div>
+    );
+  }
+
+  return <AdminAssignContent key={subject.id} subject={subject} />;
+}
+
+function AdminAssignContent({ subject }: { subject: SubjectInstance }) {
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const facultyDirectory = snapshot.facultyDirectory;
+  const studentDirectory = snapshot.studentDirectory;
+  const initialEnrolledIds = (snapshot.enrollmentsBySubject[subject.id] ?? []).map(
+    (enrollment) => enrollment.studentId,
+  );
 
   const [selectedTeacherId, setSelectedTeacherId] = useState(
-    subject.teacherId,
+    subject.teacherId || facultyDirectory[0]?.id || "",
   );
-  const [enrolledIds, setEnrolledIds] =
-    useState<string[]>(initialEnrolledIds);
+  const [enrolledIds, setEnrolledIds] = useState<Set<string>>(
+    () => new Set(initialEnrolledIds),
+  );
   const [studentQuery, setStudentQuery] = useState("");
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const currentTeacher =
     facultyDirectory.find((person) => person.id === selectedTeacherId) ??
     facultyDirectory[0];
-
-  const baseEnrollmentCount = Math.max(0, subject.studentsCount - 3);
-  const enrollmentCount = baseEnrollmentCount + enrolledIds.length;
+  const enrollmentCount = enrolledIds.size;
 
   const filteredStudents = studentDirectory.filter((student) =>
     `${student.name} ${student.directoryId} ${student.form} ${student.email}`
@@ -51,18 +83,50 @@ export default function AdminAssignPage() {
   };
 
   const toggleStudent = (studentId: string, enrolled: boolean) => {
-    setEnrolledIds((prev) =>
-      enrolled
-        ? prev.filter((id) => id !== studentId)
-        : [...prev, studentId],
-    );
+    setEnrolledIds((prev) => {
+      const next = new Set(prev);
+      if (enrolled) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
     setNotice(null);
   };
 
-  const saveAssignments = () => {
-    setNotice(
-      `Assignments saved for ${subject.displayName}: ${currentTeacher.name} teaches ${enrollmentCount} enrolled students.`,
-    );
+  const saveAssignments = async () => {
+    if (!activeAccount || saving) return;
+    if (!selectedTeacherId) {
+      setNotice("Select a teacher before saving assignments.");
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const userId = activeAccount.user.id;
+      await request(userId, `/subjects/instances/${subject.id}/teachers`, {
+        method: "PUT",
+        body: {
+          teacherIds: [selectedTeacherId],
+          leadTeacherId: selectedTeacherId,
+        },
+      });
+      await request(userId, `/instances/${subject.id}/enrollments`, {
+        method: "PUT",
+        body: { studentIds: Array.from(enrolledIds) },
+      });
+      await reload();
+      const teacherName = currentTeacher?.name ?? "Selected teacher";
+      setNotice(
+        `Assignments saved for ${subject.displayName}: ${teacherName} teaches ${enrollmentCount} enrolled students.`,
+      );
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not save assignments.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -81,7 +145,12 @@ export default function AdminAssignPage() {
         }
         subtitle={`${subject.term} • Assign Lead Teacher & Enrolled Students`}
         actions={
-          <Button label="Save Assignments" icon={Save} onClick={saveAssignments} />
+          <Button
+            label={saving ? "Saving…" : "Save Assignments"}
+            icon={Save}
+            disabled={saving}
+            onClick={() => void saveAssignments()}
+          />
         }
       />
 
@@ -98,21 +167,23 @@ export default function AdminAssignPage() {
             </div>
           </div>
 
-          <div className={styles.currentCard}>
-            <Avatar
-              initials={currentTeacher.initials}
-              tone="dark"
-              size={44}
-            />
-            <div className={styles.currentCopy}>
-              <h3 className={styles.currentName}>{currentTeacher.name}</h3>
-              <p className={styles.currentMeta}>
-                {subject.name} • {currentTeacher.subjectCount} active{" "}
-                {currentTeacher.subjectCount === 1 ? "batch" : "batches"}
-              </p>
+          {currentTeacher ? (
+            <div className={styles.currentCard}>
+              <Avatar
+                initials={currentTeacher.initials}
+                tone="dark"
+                size={44}
+              />
+              <div className={styles.currentCopy}>
+                <h3 className={styles.currentName}>{currentTeacher.name}</h3>
+                <p className={styles.currentMeta}>
+                  {subject.name} • {currentTeacher.subjectCount} active{" "}
+                  {currentTeacher.subjectCount === 1 ? "batch" : "batches"}
+                </p>
+              </div>
+              <Badge label="Assigned" tone="neutral" />
             </div>
-            <Badge label="Assigned" tone="neutral" />
-          </div>
+          ) : null}
 
           <p className={styles.eyebrow}>Select from faculty</p>
           <div className={styles.facultyList}>
@@ -171,7 +242,7 @@ export default function AdminAssignPage() {
           <div className={styles.studentList}>
             {filteredStudents.length ? (
               filteredStudents.map((student) => {
-                const enrolled = enrolledIds.includes(student.id);
+                const enrolled = enrolledIds.has(student.id);
                 return (
                   <Card
                     key={student.id}

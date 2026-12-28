@@ -2,11 +2,6 @@ import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import {
-  getSubject,
-  mathClassRoster,
-  teacherAssessments,
-} from "@tuition/shared";
-import {
   Avatar,
   Button,
   Card,
@@ -17,6 +12,11 @@ import {
   Screen,
   SearchField,
 } from "../../../../../components/ui";
+import { useAuth } from "../../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../../lib/navigation";
 import { colors, spacing, typography } from "../../../../../theme";
 
@@ -29,31 +29,61 @@ export default function TeacherGradeEntryScreen() {
   const params = useLocalSearchParams<{
     subjectId: string;
     assessmentId: string;
-    name?: string;
-    max?: string;
   }>();
-  const subject = getSubject(asString(params.subjectId));
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const subjectId = asString(params.subjectId);
   const assessmentId = asString(params.assessmentId);
-  const assessment = teacherAssessments.find(
-    (item) => item.id === assessmentId,
+  const subject = snapshot.subjects.find((item) => item.id === subjectId);
+  const assessment = snapshot.teacherAssessments.find(
+    (item) => item.id === assessmentId && item.subjectId === subjectId,
   );
-  const customName = asString(params.name);
-  const customMax = Number(asString(params.max)) || 100;
-  const title =
-    assessment?.title ??
-    (customName || "New Assessment");
-  const maxScore = assessment?.maxScore ?? customMax;
-  const goBack = useGoBack(`/teacher/grade-select/${subject.id}`);
+  const roster = subject
+    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    : [];
+  const enrollments = subject
+    ? (snapshot.enrollmentsBySubject[subject.id] ?? [])
+    : [];
+  const goBack = useGoBack(
+    subject ? `/teacher/grade-select/${subject.id}` : "/teacher/subjects",
+  );
 
-  const initialScores: Record<string, number | null> = assessment
-    ? { ...assessment.scores }
-    : Object.fromEntries(mathClassRoster.map((student) => [student.id, null]));
+  const initialScores: Record<string, number | null> = Object.fromEntries(
+    roster.map((student) => [
+      student.id,
+      assessment?.scores[student.id] ?? null,
+    ]),
+  );
 
-  const [scores, setScores] = useState<Record<string, number | null>>(initialScores);
+  const [scores, setScores] =
+    useState<Record<string, number | null>>(initialScores);
   const [query, setQuery] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "success" | "neutral";
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const roster = mathClassRoster.filter((student) =>
+  if (!subject || !assessment) {
+    return (
+      <Screen keyboardAware>
+        <DetailHeader
+          title="Assessment unavailable"
+          subtitle="This assessment could not be found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="search-outline"
+          title="Assessment not found"
+          message="Choose a subject and assessment from the grading queue."
+        />
+      </Screen>
+    );
+  }
+
+  const maxScore = assessment.maxScore;
+  const filteredRoster = roster.filter((student) =>
     `${student.name} ${student.directoryId}`
       .toLowerCase()
       .includes(query.toLowerCase()),
@@ -65,10 +95,52 @@ export default function TeacherGradeEntryScreen() {
     setNotice(null);
   };
 
+  const saveGrades = async () => {
+    if (!activeAccount || saving) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const payload = roster
+        .map((student) => {
+          const enrollment = enrollments.find(
+            (item) => item.studentId === student.id,
+          );
+          if (!enrollment) return null;
+          return {
+            enrollmentId: enrollment.id,
+            score: scores[student.id] ?? null,
+          };
+        })
+        .filter(
+          (
+            row,
+          ): row is { enrollmentId: string; score: number | null } =>
+            row !== null,
+        );
+      await request(
+        activeAccount.user.id,
+        `/assessments/${assessment.id}/scores`,
+        { method: "PUT", body: { scores: payload } },
+      );
+      await reload();
+      setNotice({
+        text: `Grades saved for ${assessment.title}.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text: error instanceof Error ? error.message : "Could not save grades.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Screen>
+    <Screen keyboardAware>
       <DetailHeader
-        title={title}
+        title={assessment.title}
         subtitle={`${subject.displayName} • ${maxScore} pts max`}
         onBack={goBack}
       />
@@ -80,7 +152,7 @@ export default function TeacherGradeEntryScreen() {
         size="sm"
         onPress={() => {
           setScores(initialScores);
-          setNotice("Score changes undone.");
+          setNotice({ text: "Score changes undone.", tone: "success" });
         }}
         style={styles.selfStart}
       />
@@ -91,8 +163,8 @@ export default function TeacherGradeEntryScreen() {
       />
 
       <View style={styles.list}>
-        {roster.length ? (
-          roster.map((student) => {
+        {filteredRoster.length ? (
+          filteredRoster.map((student) => {
             const score = scores[student.id] ?? null;
             return (
               <Card key={student.id} style={styles.card}>
@@ -151,11 +223,12 @@ export default function TeacherGradeEntryScreen() {
         )}
       </View>
 
-      {notice ? <Notice text={notice} /> : null}
+      {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
       <Button
-        label="Save Grades"
+        label={saving ? "Saving…" : "Save Grades"}
         size="lg"
-        onPress={() => setNotice(`Grades saved for ${title}.`)}
+        disabled={saving || roster.length === 0}
+        onPress={() => void saveGrades()}
       />
     </Screen>
   );

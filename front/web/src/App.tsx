@@ -1,5 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./app/AppShell";
+import { roleHome } from "./app/role";
+import { useAuth } from "./context/AuthContext";
+import LoginPage from "./pages/LoginPage";
 import StudentHomePage from "./pages/student/StudentHomePage";
 import StudentSubjectsPage from "./pages/student/StudentSubjectsPage";
 import StudentGradesPage from "./pages/student/StudentGradesPage";
@@ -23,12 +26,23 @@ import AdminPeoplePage from "./pages/admin/AdminPeoplePage";
 import AdminCreateProfilePage from "./pages/admin/AdminCreateProfilePage";
 import AdminManageProfilePage from "./pages/admin/AdminManageProfilePage";
 
+function HomeRedirect() {
+  const { activeAccount } = useAuth();
+  return (
+    <Navigate
+      to={activeAccount ? roleHome[activeAccount.user.role] : "/login"}
+      replace
+    />
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="login" element={<LoginPage />} />
         <Route element={<AppShell />}>
-          <Route index element={<Navigate to="/student/home" replace />} />
+          <Route index element={<HomeRedirect />} />
 
           <Route path="student">
             <Route index element={<Navigate to="/student/home" replace />} />
@@ -111,10 +125,7 @@ export default function App() {
             />
           </Route>
 
-          <Route
-            path="*"
-            element={<Navigate to="/student/home" replace />}
-          />
+          <Route path="*" element={<HomeRedirect />} />
         </Route>
       </Routes>
     </BrowserRouter>

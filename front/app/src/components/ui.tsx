@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { type ReactNode, useState } from "react";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import {
   Pressable,
   ScrollView,
@@ -12,8 +13,9 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { SubjectColor, SubjectIcon } from "@tuition/shared";
-import { useDemoRole, type MobileDemoRole } from "../context/DemoRoleContext";
+import type { AccountRole, SubjectColor, SubjectIcon } from "@tuition/shared";
+import { useAuth } from "../context/AuthContext";
+import { roleLabels } from "../lib/role";
 import {
   colors,
   radius,
@@ -39,11 +41,13 @@ export const subjectIconMap: Record<SubjectIcon, IconName> = {
 export function Screen({
   children,
   scroll = true,
+  keyboardAware = false,
   contentStyle,
   style,
 }: {
   children: ReactNode;
   scroll?: boolean;
+  keyboardAware?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -53,13 +57,24 @@ export function Screen({
       style={[styles.safe, style]}
     >
       {scroll ? (
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, contentStyle]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {children}
-        </ScrollView>
+        keyboardAware ? (
+          <KeyboardAwareScrollView
+            bottomOffset={24}
+            contentContainerStyle={[styles.scrollContent, contentStyle]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </KeyboardAwareScrollView>
+        ) : (
+          <ScrollView
+            contentContainerStyle={[styles.scrollContent, contentStyle]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        )
       ) : (
         <View style={[styles.flex, contentStyle]}>{children}</View>
       )}
@@ -74,9 +89,10 @@ export function BrandHeader({
   right?: "avatar" | "bell" | "none";
   onRightPress?: () => void;
 }) {
-  const { role } = useDemoRole();
+  const { activeAccount } = useAuth();
   const [switcherOpen, setSwitcherOpen] = useState(false);
-  const initials = role === "student" ? "AR" : "EV";
+  const role = activeAccount?.user.role ?? "student";
+  const initials = activeAccount?.initials ?? "K";
 
   return (
     <>
@@ -90,7 +106,7 @@ export function BrandHeader({
         {right === "avatar" ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open role switcher"
+            accessibilityLabel="Open account switcher"
             onPress={
               onRightPress ? onRightPress : () => setSwitcherOpen(true)
             }
@@ -706,8 +722,8 @@ export function EmptyState({
   );
 }
 
-export function roleLabel(role: MobileDemoRole) {
-  return role === "student" ? "Student" : "Teacher";
+export function roleLabel(role: AccountRole) {
+  return roleLabels[role];
 }
 
 const styles = StyleSheet.create({

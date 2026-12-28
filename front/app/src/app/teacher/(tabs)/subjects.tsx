@@ -2,11 +2,6 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  currentTeacher,
-  getSubject,
-  teacherAssignedSubjectIds,
-} from "@tuition/shared";
-import {
   BrandHeader,
   Button,
   Card,
@@ -16,27 +11,60 @@ import {
   SubjectIconTile,
   Toggle,
 } from "../../../components/ui";
+import { useAuth } from "../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../context/WorkspaceContext";
 import { colors, spacing, typography } from "../../../theme";
 
 export default function TeacherSubjectsScreen() {
   const router = useRouter();
-  const initialAccess = Object.fromEntries(
-    teacherAssignedSubjectIds.map((id) => [
-      id,
-      getSubject(id).status === "open",
-    ]),
-  ) as Record<string, boolean>;
-  const [access, setAccess] = useState<Record<string, boolean>>(initialAccess);
-  const [notice, setNotice] = useState<string | null>(null);
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const teacher = snapshot.teacher;
+  const [access, setAccess] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(
+      snapshot.subjects.map((subject) => [subject.id, subject.status === "open"]),
+    ),
+  );
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "success" | "neutral";
+  } | null>(null);
 
-  const subjects = teacherAssignedSubjectIds.map(getSubject);
-
-  const toggleAccess = (subjectId: string, value: boolean) => {
+  const toggleAccess = async (subjectId: string, value: boolean) => {
+    if (!activeAccount || savingId) return;
+    const subject = snapshot.subjects.find((item) => item.id === subjectId);
+    if (!subject) return;
+    const previous = access[subjectId] ?? subject.status === "open";
     setAccess((prev) => ({ ...prev, [subjectId]: value }));
-    const subject = getSubject(subjectId);
-    setNotice(
-      `Student access ${value ? "opened" : "closed"} for ${subject.displayName}.`,
-    );
+    setSavingId(subjectId);
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/subjects/instances/${subjectId}`, {
+        method: "PATCH",
+        body: { status: value ? "open" : "locked" },
+      });
+      await reload();
+      setNotice({
+        text: `Student access ${value ? "opened" : "closed"} for ${subject.displayName}.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setAccess((prev) => ({ ...prev, [subjectId]: previous }));
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not update student access.",
+        tone: "neutral",
+      });
+    } finally {
+      setSavingId(null);
+    }
   };
 
   return (
@@ -44,11 +72,11 @@ export default function TeacherSubjectsScreen() {
       <BrandHeader right="avatar" />
       <PageTitle
         title="My Subjects"
-        subtitle={`Manage student access and batches taught by ${currentTeacher.name}`}
+        subtitle={`Manage student access and batches taught by ${teacher?.name ?? snapshot.account.fullName}`}
       />
-      {notice ? <Notice text={notice} /> : null}
+      {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
       <View style={styles.list}>
-        {subjects.map((subject) => {
+        {snapshot.subjects.map((subject) => {
           const isOpen = access[subject.id];
           return (
             <Card key={subject.id} style={styles.card}>
@@ -73,7 +101,7 @@ export default function TeacherSubjectsScreen() {
                   </Text>
                   <Toggle
                     value={isOpen}
-                    onChange={(next) => toggleAccess(subject.id, next)}
+                    onChange={(next) => void toggleAccess(subject.id, next)}
                   />
                 </View>
                 <Button

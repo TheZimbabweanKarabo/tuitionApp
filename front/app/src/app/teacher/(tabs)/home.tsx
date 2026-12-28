@@ -2,16 +2,14 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter, type Href } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  currentTeacher,
-  teacherHomeActivity,
-} from "@tuition/shared";
-import {
   BrandHeader,
   Button,
   Card,
+  EmptyState,
   Screen,
   SectionHeading,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import {
   colors,
   radius,
@@ -26,36 +24,50 @@ const icons = {
   table: "grid-outline",
 } as const;
 
+function mobileTarget(target: string): Href {
+  const match = target.match(/^\/teacher\/subject\/([^/]+)\/grades$/);
+  if (match) return `/teacher/subject/${match[1]}?tab=grades`;
+  return target as Href;
+}
+
 export default function TeacherHomeScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
+  const teacher = snapshot.teacher;
+
+  if (!teacher) {
+    return (
+      <Screen>
+        <BrandHeader right="avatar" />
+        <EmptyState
+          icon="person-outline"
+          title="Teacher profile unavailable"
+          message="Your teacher workspace could not be loaded for this account."
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       <BrandHeader right="avatar" />
       <Card style={styles.heroCard}>
-        <Text style={styles.heroText}>
-          Hello, {currentTeacher.greetingName}!
-        </Text>
+        <Text style={styles.heroText}>Hello, {teacher.greetingName}!</Text>
         <Text style={styles.heroSubtext}>
-          {currentTeacher.submissionsToGrade} submissions are ready for your
-          review.
+          {teacher.submissionsToGrade} submissions are ready for your review.
         </Text>
       </Card>
 
       <View style={styles.metricsRow}>
         <Card style={styles.metricCard}>
-          <Text style={styles.metricNumber}>
-            {currentTeacher.activeSubjects}
-          </Text>
+          <Text style={styles.metricNumber}>{teacher.activeSubjects}</Text>
           <View style={styles.metricCopy}>
             <Text style={styles.metricLabel}>Active</Text>
             <Text style={styles.metricLabel}>Subjects</Text>
           </View>
         </Card>
         <Card style={styles.metricCard}>
-          <Text style={styles.metricNumber}>
-            {currentTeacher.submissionsToGrade}
-          </Text>
+          <Text style={styles.metricNumber}>{teacher.submissionsToGrade}</Text>
           <View style={styles.metricCopy}>
             <Text style={styles.metricLabel}>Submissions</Text>
             <Text style={styles.metricLabel}>to Grade</Text>
@@ -65,7 +77,7 @@ export default function TeacherHomeScreen() {
 
       <SectionHeading title="Recent Activity" />
       <View style={styles.list}>
-        {teacherHomeActivity.map((activity) => {
+        {snapshot.teacherHomeActivity.map((activity) => {
           const tone = subjectTones[activity.tone];
           return (
             <Card key={activity.id} style={styles.activityCard}>
@@ -86,7 +98,7 @@ export default function TeacherHomeScreen() {
                 variant={
                   activity.actionStyle === "dark" ? "primary" : "secondary"
                 }
-                onPress={() => router.push(activity.target as Href)}
+                onPress={() => router.push(mobileTarget(activity.target))}
               />
             </Card>
           );

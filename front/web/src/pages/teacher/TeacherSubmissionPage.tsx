@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
-import {
-  getAssignmentDetail,
-  getRosterStudent,
-  getSubmissions,
-} from "@tuition/shared";
+import { DueCountdown } from "../../components/DueCountdown";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Button,
   Card,
@@ -52,17 +49,45 @@ export default function TeacherSubmissionPage() {
     assignmentId: string;
     studentId: string;
   }>();
-  const assignmentId = params.assignmentId ?? "algebra-worksheet-1";
-  const studentId = params.studentId ?? "alex-rivera";
-  const detail = getAssignmentDetail(assignmentId);
-  const student = getRosterStudent(studentId);
-  const entry = getSubmissions(assignmentId).find(
-    (item) => item.studentId === studentId,
-  );
+  const snapshot = useWorkspaceSnapshot();
   const [notice, setNotice] = useState<string | null>(null);
 
+  const subject = snapshot.subjects.find(
+    (item) => item.id === params.subjectId,
+  );
+  const assignmentId = params.assignmentId ?? "";
+  const studentId = params.studentId ?? "";
+  const detail = snapshot.assignmentDetails[assignmentId];
+  const roster = subject
+    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    : [];
+  const student = roster.find((item) => item.id === studentId);
+  const entry = (snapshot.submissionRoster[assignmentId] ?? []).find(
+    (item) => item.studentId === studentId,
+  );
+
+  if (!subject || !detail || !student) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/teacher/subjects"
+          title="Submission unavailable"
+          subtitle="This submission could not be found for your account."
+        />
+        <EmptyState
+          icon={FileText}
+          title="Submission not found"
+          message="Return to the assignment and choose another student."
+        />
+      </div>
+    );
+  }
+
   const hasSubmission = Boolean(entry?.submitted && entry.fileName);
-  const preview = assignmentId === "worksheet-4" ? calculusPreview : algebraPreview;
+  const isCalculus =
+    /calc|integ|series|derivative/i.test(detail.title) ||
+    /calc|integ/i.test(subject.name);
+  const preview = isCalculus ? calculusPreview : algebraPreview;
   const submittedMeta = entry?.submittedLabel
     .replace(/^Submitted\s*/, "")
     .replace(" • ", ", ");
@@ -70,10 +95,12 @@ export default function TeacherSubmissionPage() {
   return (
     <div className={styles.page}>
       <PageHeader
-        backTo={`/teacher/submissions/${params.subjectId ?? "math-a"}/${assignmentId}`}
+        backTo={`/teacher/submissions/${subject.id}/${assignmentId}`}
         title={student.name}
         subtitle={`${detail.title}${submittedMeta ? ` • ${submittedMeta}` : ""}`}
       />
+
+      <DueCountdown dueAt={detail.dueAt} />
 
       {notice ? <Notice>{notice}</Notice> : null}
 
@@ -106,12 +133,7 @@ export default function TeacherSubmissionPage() {
           />
 
           <Card tone="paper" className={styles.previewCard}>
-            <h2 className={styles.previewTitle}>
-              {detail.title} —{" "}
-              {assignmentId === "worksheet-4"
-                ? "Integration Techniques"
-                : "Linear & Quadratic Equations"}
-            </h2>
+            <h2 className={styles.previewTitle}>{detail.title}</h2>
             <p className={styles.previewStudent}>
               Student: {student.name} (#{student.directoryId})
             </p>

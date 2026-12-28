@@ -3,16 +3,17 @@ import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  getSubject,
   subjectColorChoices,
   subjectIconChoices,
   type SubjectColor,
   type SubjectIcon,
+  type SubjectInstance,
 } from "@tuition/shared";
 import {
   Button,
   Card,
   DetailHeader,
+  EmptyState,
   Field,
   Notice,
   Screen,
@@ -20,6 +21,11 @@ import {
   SubjectIconTile,
   subjectIconMap,
 } from "../../../../components/ui";
+import { useAuth } from "../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import {
   colors,
@@ -30,22 +36,95 @@ import {
 } from "../../../../theme";
 
 export default function TeacherSubjectSettingsScreen() {
+  const snapshot = useWorkspaceSnapshot();
   const params = useLocalSearchParams<{ id: string }>();
-  const subject = getSubject(String(params.id));
+  const subject = snapshot.subjects.find(
+    (item) => item.id === String(params.id),
+  );
   const goBack = useGoBack("/teacher/subjects");
 
+  if (!subject) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="settings-outline"
+          title="Subject not found"
+          message="Choose a subject from your teaching schedule."
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <TeacherSettingsForm key={subject.id} subject={subject} goBack={goBack} />
+  );
+}
+
+function TeacherSettingsForm({
+  subject,
+  goBack,
+}: {
+  subject: SubjectInstance;
+  goBack: () => void;
+}) {
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const [displayName, setDisplayName] = useState(subject.displayName);
   const [welcomeNote, setWelcomeNote] = useState(subject.welcomeNote);
   const [icon, setIcon] = useState<SubjectIcon>(subject.icon);
   const [color, setColor] = useState<SubjectColor>(subject.color);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "success" | "neutral";
+  } | null>(null);
 
-  const save = () => {
+  const save = async () => {
+    if (!activeAccount || saving) return;
     if (!displayName.trim()) {
-      setNotice(null);
+      setNotice({
+        text: "Display name cannot be empty.",
+        tone: "neutral",
+      });
       return;
     }
-    setNotice("Subject settings saved. Student and teacher cards updated.");
+    setSaving(true);
+    setNotice(null);
+    try {
+      await request(
+        activeAccount.user.id,
+        `/subjects/instances/${subject.id}`,
+        {
+          method: "PATCH",
+          body: {
+            displayName: displayName.trim(),
+            welcomeNote,
+            iconKey: icon,
+            colorKey: color,
+          },
+        },
+      );
+      await reload();
+      setNotice({
+        text: "Subject settings saved. Student and teacher cards updated.",
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not save subject settings.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -184,14 +263,14 @@ export default function TeacherSubjectSettingsScreen() {
           </View>
         </View>
         <Button
-          label="Save Changes"
+          label={saving ? "Saving…" : "Save Changes"}
           size="lg"
-          onPress={save}
-          disabled={!displayName.trim()}
+          onPress={() => void save()}
+          disabled={saving || !displayName.trim()}
         />
       </Card>
 
-      {notice ? <Notice text={notice} /> : null}
+      {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
     </Screen>
   );
 }

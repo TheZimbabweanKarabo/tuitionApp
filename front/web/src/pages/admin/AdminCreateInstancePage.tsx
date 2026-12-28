@@ -7,7 +7,11 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { facultyDirectory, studentDirectory } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Avatar,
   Badge,
@@ -30,20 +34,36 @@ const presetTags = [
   "lab",
 ];
 
+function catalogCode(name: string): string {
+  const base = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 18);
+  return `${base || "SUBJECT"}-${Math.floor(100 + Math.random() * 900)}`;
+}
+
 export default function AdminCreateInstancePage() {
-  const [subjectName, setSubjectName] = useState("Mathematics");
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const facultyDirectory = snapshot.facultyDirectory;
+  const studentDirectory = snapshot.studentDirectory;
+
+  const [subjectName, setSubjectName] = useState("");
   const [year, setYear] = useState("2026");
   const [term, setTerm] = useState("Fall");
   const [tags, setTags] = useState<string[]>(["groupA", "form1"]);
   const [tagDraft, setTagDraft] = useState("");
   const [selectedTeachers, setSelectedTeachers] = useState<Set<string>>(
-    () => new Set(["elena-vance"]),
+    () => new Set(),
   );
   const [selectedStudents, setSelectedStudents] = useState<Set<string>>(
-    () => new Set(["alex-rivera", "maya-patel", "liam-oconnor"]),
+    () => new Set(),
   );
   const [teacherQuery, setTeacherQuery] = useState("");
   const [studentQuery, setStudentQuery] = useState("");
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
@@ -98,7 +118,9 @@ export default function AdminCreateInstancePage() {
     setNotice(null);
   };
 
-  const createInstance = () => {
+  const createInstance = async () => {
+    if (!activeAccount || saving) return;
+    const userId = activeAccount.user.id;
     const name = subjectName.trim();
     const academicYear = year.trim();
     if (!name || !academicYear || !term) {
@@ -122,16 +144,71 @@ export default function AdminCreateInstancePage() {
       });
       return;
     }
-    setNotice({
-      text: `${name} instance created for ${term} ${academicYear} with ${tags.length} ${
-        tags.length === 1 ? "tag" : "tags"
-      }, ${selectedTeachers.size} ${
-        selectedTeachers.size === 1 ? "teacher" : "teachers"
-      }, and ${selectedStudents.size} ${
-        selectedStudents.size === 1 ? "student" : "students"
-      }.`,
-      tone: "success",
-    });
+
+    setSaving(true);
+    setNotice(null);
+    try {
+      const catalog = await request<{
+        items: Array<{ id: string; name: string }>;
+      }>(
+        userId,
+        `/subjects/catalog?q=${encodeURIComponent(name)}`,
+      );
+      let subjectId = catalog.items.find(
+        (subject) => subject.name.toLowerCase() === name.toLowerCase(),
+      )?.id;
+      if (!subjectId) {
+        const createdCatalog = await request<{ subject: { id: string } }>(
+          userId,
+          "/subjects/catalog",
+          {
+            method: "POST",
+            body: { code: catalogCode(name), name },
+          },
+        );
+        subjectId = createdCatalog.subject.id;
+      }
+
+      const teacherIds = Array.from(selectedTeachers);
+      const studentIds = Array.from(selectedStudents);
+      const batchLabel = tags[0] ?? "General";
+      await request(userId, "/subjects/instances", {
+        method: "POST",
+        body: {
+          subjectId,
+          academicYear,
+          term,
+          batchLabel,
+          displayName: name,
+          status: "open",
+          tags,
+          teacherIds,
+          leadTeacherId: teacherIds[0] ?? null,
+          studentIds,
+        },
+      });
+      await reload();
+      setNotice({
+        text: `${name} instance created for ${term} ${academicYear} with ${tags.length} ${
+          tags.length === 1 ? "tag" : "tags"
+        }, ${selectedTeachers.size} ${
+          selectedTeachers.size === 1 ? "teacher" : "teachers"
+        }, and ${selectedStudents.size} ${
+          selectedStudents.size === 1 ? "student" : "students"
+        }.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not create the subject instance.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -142,9 +219,10 @@ export default function AdminCreateInstancePage() {
         subtitle="Define subject metadata, batch tags, and assign teachers and students."
         actions={
           <Button
-            label="Create Instance"
+            label={saving ? "Creating…" : "Create Instance"}
             icon={CheckCheck}
-            onClick={createInstance}
+            disabled={saving}
+            onClick={() => void createInstance()}
           />
         }
       />

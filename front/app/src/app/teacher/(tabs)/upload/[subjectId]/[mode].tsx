@@ -3,19 +3,21 @@ import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  getSubject,
-  teacherAssignedSubjectIds,
-} from "@tuition/shared";
-import {
   Button,
   Card,
   DetailHeader,
+  EmptyState,
   Field,
   Notice,
   Screen,
   SubjectSelector,
   Toggle,
 } from "../../../../../components/ui";
+import { useAuth } from "../../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../../lib/navigation";
 import {
   colors,
@@ -26,7 +28,11 @@ import {
 
 type UploadMode = "notes" | "assignment" | "announcement";
 
-const modes: Array<{ key: UploadMode; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
+const modes: Array<{
+  key: UploadMode;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
   { key: "notes", label: "Notes", icon: "document-text-outline" },
   { key: "assignment", label: "Assignment", icon: "clipboard-outline" },
   { key: "announcement", label: "Announcement", icon: "megaphone-outline" },
@@ -37,33 +43,58 @@ function parseMode(value?: string): UploadMode {
   return "notes";
 }
 
-const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
-  const subject = getSubject(subjectId);
-  return {
-    id: subject.id,
-    label: subject.displayName,
-    icon: subject.icon,
-    color: subject.color,
-  };
-});
+function defaultDueDate() {
+  const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  return `${String(date.getMonth() + 1).padStart(2, "0")}/${String(
+    date.getDate(),
+  ).padStart(2, "0")}/${date.getFullYear()}`;
+}
+
+function toIsoDate(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const us = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (us) {
+    const date = new Date(
+      Date.UTC(Number(us[3]), Number(us[1]) - 1, Number(us[2]), 23, 59),
+    );
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  const date = new Date(trimmed);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
 
 export default function TeacherUploadScreen() {
   const params = useLocalSearchParams<{ subjectId: string; mode?: string }>();
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const [selectedSubjectId, setSelectedSubjectId] = useState(
     String(params.subjectId),
   );
-  const subject = getSubject(selectedSubjectId);
-  const goBack = useGoBack(`/teacher/subject/${subject.id}`);
+  const subject =
+    snapshot.subjects.find((item) => item.id === selectedSubjectId) ??
+    snapshot.subjects.find((item) => item.id === String(params.subjectId));
+  const goBack = useGoBack(
+    subject ? `/teacher/subject/${subject.id}?tab=content` : "/teacher/subjects",
+  );
+  const subjectOptions = snapshot.subjects.map((option) => ({
+    id: option.id,
+    label: option.displayName,
+    icon: option.icon,
+    color: option.color,
+  }));
   const [mode, setMode] = useState<UploadMode>(parseMode(params.mode));
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("12/22/2026");
+  const [dueDate, setDueDate] = useState(defaultDueDate);
   const [points, setPoints] = useState("100");
   const [headline, setHeadline] = useState("");
   const [message, setMessage] = useState("");
   const [notify, setNotify] = useState(true);
   const [attachment, setAttachment] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
@@ -74,6 +105,23 @@ export default function TeacherUploadScreen() {
     setSelectedSubjectId(String(params.subjectId));
     setNotice(null);
   }, [params.mode, params.subjectId]);
+
+  if (!subject) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="document-text-outline"
+          title="Subject not found"
+          message="Choose a subject from your assigned subjects."
+        />
+      </Screen>
+    );
+  }
 
   const changeSubject = (subjectId: string) => {
     setSelectedSubjectId(subjectId);
@@ -104,31 +152,182 @@ export default function TeacherUploadScreen() {
       ? "Chapter_5_Series_Notes.pdf"
       : "Problem_Set_6_Series.pdf";
 
-  const submit = () => {
+  const registerFile = async (
+    fileName: string,
+    purpose: "material" | "assignment_attachment",
+  ) => {
+    if (!activeAccount) throw new Error("Please sign in again.");
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const data = await request<{ file: { id: string } }>(
+      activeAccount.user.id,
+      "/files",
+      {
+        method: "POST",
+        body: {
+          objectPath: `local/${activeAccount.user.id}/${Date.now()}-${safeName}`,
+          originalName: fileName,
+          mimeType: "application/pdf",
+          sizeBytes: 1_400_000,
+          purpose,
+        },
+      },
+    );
+    return data.file.id;
+  };
+
+  const submit = async () => {
+    if (!activeAccount || saving || !subject) return;
+    const userId = activeAccount.user.id;
+
     if (mode === "notes") {
       if (!title.trim()) {
-        setNotice({ text: "Add a title before publishing notes.", tone: "neutral" });
+        setNotice({
+          text: "Add a title before publishing notes.",
+          tone: "neutral",
+        });
         return;
       }
-      setNotice({ text: "Notes published to the subject stream.", tone: "success" });
-    } else if (mode === "assignment") {
+      setSaving(true);
+      setNotice(null);
+      try {
+        const fileId = attachment
+          ? await registerFile(attachment, "material")
+          : null;
+        await request(userId, `/instances/${subject.id}/materials`, {
+          method: "POST",
+          body: {
+            type: "note",
+            title: title.trim(),
+            body: description.trim() || null,
+            fileId,
+          },
+        });
+        await reload();
+        setTitle("");
+        setDescription("");
+        setAttachment(null);
+        setNotice({
+          text: `Notes published to ${subject.displayName}.`,
+          tone: "success",
+        });
+      } catch (error) {
+        setNotice({
+          text:
+            error instanceof Error
+              ? error.message
+              : "Could not publish notes.",
+          tone: "neutral",
+        });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (mode === "assignment") {
       if (!title.trim()) {
-        setNotice({ text: "Add an assignment title first.", tone: "neutral" });
+        setNotice({
+          text: "Add an assignment title first.",
+          tone: "neutral",
+        });
         return;
       }
+      const maxScore = Number(points);
+      if (!Number.isInteger(maxScore) || maxScore <= 0) {
+        setNotice({
+          text: "Total points must be a positive whole number.",
+          tone: "neutral",
+        });
+        return;
+      }
+      const dueAt = toIsoDate(dueDate);
+      if (!dueAt) {
+        setNotice({
+          text: "Enter a valid due date (MM/DD/YYYY).",
+          tone: "neutral",
+        });
+        return;
+      }
+      setSaving(true);
+      setNotice(null);
+      try {
+        const attachmentFileId = attachment
+          ? await registerFile(attachment, "assignment_attachment")
+          : null;
+        await request(userId, `/instances/${subject.id}/assessments`, {
+          method: "POST",
+          body: {
+            type: "assignment",
+            title: title.trim(),
+            maxScore,
+            instructions: description.trim() || null,
+            dueAt,
+            attachmentFileId,
+          },
+        });
+        await reload();
+        setTitle("");
+        setDescription("");
+        setPoints("100");
+        setAttachment(null);
+        setNotice({
+          text: `"${title.trim()}" posted for ${new Date(dueAt).toLocaleDateString(
+            "en-US",
+            { month: "short", day: "numeric" },
+          )}.`,
+          tone: "success",
+        });
+      } catch (error) {
+        setNotice({
+          text:
+            error instanceof Error
+              ? error.message
+              : "Could not post assignment.",
+          tone: "neutral",
+        });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (!headline.trim() || !message.trim()) {
       setNotice({
-        text: `"${title.trim()}" posted with a due date of ${dueDate || "Dec 22"}.`,
-        tone: "success",
+        text: "Add a headline and message to post.",
+        tone: "neutral",
       });
-    } else if (!headline.trim() || !message.trim()) {
-      setNotice({ text: "Add a headline and message to post.", tone: "neutral" });
-    } else {
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      await request(userId, `/instances/${subject.id}/announcements`, {
+        method: "POST",
+        body: {
+          title: headline.trim(),
+          body: message.trim(),
+          audience: "all",
+        },
+      });
+      await reload();
+      setHeadline("");
+      setMessage("");
       setNotice({
         text: notify
-          ? "Announcement posted and students notified immediately."
+          ? `Announcement posted. All ${subject.studentsCount} students notified.`
           : "Announcement posted to the subject stream.",
         tone: "success",
       });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not post announcement.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -264,7 +463,11 @@ export default function TeacherUploadScreen() {
 
         <View style={styles.actions}>
           <Button label="Cancel" variant="secondary" onPress={goBack} />
-          <Button label={submitLabel} onPress={submit} />
+          <Button
+            label={saving ? "Saving…" : submitLabel}
+            disabled={saving}
+            onPress={() => void submit()}
+          />
         </View>
       </Card>
 

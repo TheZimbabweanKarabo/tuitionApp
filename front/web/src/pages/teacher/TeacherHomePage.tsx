@@ -1,13 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Clock, FlaskConical, Table2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import {
-  currentTeacher,
-  getSubject,
-  teacherAssignedSubjectIds,
-  teacherHomeActivity,
-  type TeacherActivityItem,
-} from "@tuition/shared";
+import type { TeacherActivityItem } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Button,
   Card,
@@ -26,26 +21,34 @@ const activityIcons: Record<TeacherActivityItem["icon"], LucideIcon> = {
 
 export default function TeacherHomePage() {
   const navigate = useNavigate();
-  const subjects = teacherAssignedSubjectIds.map(getSubject);
+  const snapshot = useWorkspaceSnapshot();
+  const teacher = snapshot.teacher;
+  const subjects = snapshot.subjects;
   const enrolled = subjects.reduce(
     (total, subject) => total + subject.studentsCount,
     0,
   );
+  const submissionsToGrade = teacher?.submissionsToGrade ?? 0;
+  const firstSubjectId = subjects[0]?.id;
 
   return (
     <div className={styles.page}>
       <PageHeader
-        title={`Hello, ${currentTeacher.greetingName}!`}
-        subtitle={`${currentTeacher.submissionsToGrade} submissions are ready for your review.`}
+        title={`Hello, ${teacher?.greetingName ?? snapshot.account.fullName}!`}
+        subtitle={`${submissionsToGrade} ${
+          submissionsToGrade === 1 ? "submission is" : "submissions are"
+        } ready for your review.`}
       />
 
       <div className={styles.statsGrid}>
         <Card className={styles.statCard}>
-          <span className={styles.statValue}>{currentTeacher.activeSubjects}</span>
+          <span className={styles.statValue}>
+            {teacher?.activeSubjects ?? subjects.length}
+          </span>
           <span className={styles.statLabel}>Active Subjects</span>
         </Card>
         <Card className={styles.statCard}>
-          <span className={styles.statValue}>{currentTeacher.submissionsToGrade}</span>
+          <span className={styles.statValue}>{submissionsToGrade}</span>
           <span className={styles.statLabel}>Submissions to Grade</span>
         </Card>
         <Card className={styles.statCard}>
@@ -58,7 +61,7 @@ export default function TeacherHomePage() {
         <div className={styles.mainColumn}>
           <SectionHeading title="Recent Activity" />
           <div className={styles.activityList}>
-            {teacherHomeActivity.map((activity) => {
+            {snapshot.teacherHomeActivity.map((activity) => {
               const Icon = activityIcons[activity.icon];
               const tone = subjectTones[activity.tone];
               return (
@@ -133,7 +136,12 @@ export default function TeacherHomePage() {
                 label="Upload Notes"
                 fullWidth
                 variant="secondary"
-                onClick={() => navigate("/teacher/upload/math-a/notes")}
+                disabled={!firstSubjectId}
+                onClick={() =>
+                  firstSubjectId
+                    ? navigate(`/teacher/upload/${firstSubjectId}/notes`)
+                    : undefined
+                }
               />
             </div>
           </Card>

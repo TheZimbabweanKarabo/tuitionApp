@@ -2,15 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  getRosterStudent,
-  getSubject,
-  letterForScore,
-  mathClassRoster,
-  teacherAssessments,
-  teacherAttendanceRoster,
-  teacherMaterials,
-} from "@tuition/shared";
+import { letterForScore, type SubjectInstance } from "@tuition/shared";
 import {
   Avatar,
   Badge,
@@ -23,10 +15,14 @@ import {
   RoundIconButton,
   Screen,
   SectionHeading,
-  SubjectIconTile,
   Toggle,
 } from "../../../../components/ui";
 import { UnderlineTabs } from "../../../../components/UnderlineTabs";
+import { useAuth } from "../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import {
   colors,
@@ -48,59 +44,209 @@ const attendanceStatuses = ["Present", "Late", "Absent"] as const;
 type AttendanceStatus = (typeof attendanceStatuses)[number];
 
 export default function TeacherSubjectScreen() {
-  const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const params = useLocalSearchParams<{ id: string; tab?: string }>();
-  const subject = getSubject(String(params.id));
+  const subject = snapshot.subjects.find(
+    (item) => item.id === String(params.id),
+  );
   const goBack = useGoBack("/teacher/subjects");
+  const paramTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  const [tab, setTab] = useState<TeacherTab>(parseTab(params.tab));
+  if (!subject) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="school-outline"
+          title="Subject not found"
+          message="Return to your subjects and choose another instance."
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <TeacherSubjectContent
+      key={subject.id}
+      subject={subject}
+      paramTab={paramTab}
+      goBack={goBack}
+    />
+  );
+}
+
+function TeacherSubjectContent({
+  subject,
+  paramTab,
+  goBack,
+}: {
+  subject: SubjectInstance;
+  paramTab?: string;
+  goBack: () => void;
+}) {
+  const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+
+  const assessments = snapshot.teacherAssessments.filter(
+    (item) => item.subjectId === subject.id,
+  );
+  const roster = snapshot.studentRosterBySubject[subject.id] ?? [];
+  const teacherAttendance =
+    snapshot.teacherAttendanceBySubject[subject.id] ?? [];
+  const materials = snapshot.teacherMaterialsBySubject[subject.id] ?? [];
+  const enrollments = snapshot.enrollmentsBySubject[subject.id] ?? [];
+  const sessionInfo = snapshot.attendanceSessionBySubject[subject.id];
+
+  const [tab, setTab] = useState<TeacherTab>(parseTab(paramTab));
   const [accessOpen, setAccessOpen] = useState(subject.status === "open");
   const [selectedAssessmentId, setSelectedAssessmentId] = useState(
-    teacherAssessments.find((item) => item.subjectId === subject.id)?.id ?? "",
+    assessments[0]?.id ?? "",
   );
   const [attendance, setAttendance] = useState<
     Record<string, AttendanceStatus>
-  >(
+  >(() =>
     Object.fromEntries(
-      teacherAttendanceRoster.map((entry) => [entry.studentId, entry.status]),
+      teacherAttendance.map((entry) => [entry.studentId, entry.status]),
     ),
   );
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "success" | "neutral";
+  } | null>(null);
+  const [savingAccess, setSavingAccess] = useState(false);
+  const [savingAttendance, setSavingAttendance] = useState(false);
 
   useEffect(() => {
-    if (params.tab) setTab(parseTab(params.tab));
-  }, [params.tab]);
+    if (paramTab) setTab(parseTab(paramTab));
+  }, [paramTab]);
 
-  const assessments = teacherAssessments.filter(
-    (item) => item.subjectId === subject.id,
-  );
   const selectedAssessment =
     assessments.find((item) => item.id === selectedAssessmentId) ??
     assessments[0];
 
-  const presentCount =
-    19 +
-    teacherAttendanceRoster.filter(
-      (entry) => attendance[entry.studentId] === "Present",
-    ).length;
-  const lateCount = teacherAttendanceRoster.filter(
-    (entry) => attendance[entry.studentId] === "Late",
+  const statusFor = (studentId: string, fallback: AttendanceStatus) =>
+    attendance[studentId] ?? fallback;
+
+  const presentCount = teacherAttendance.filter(
+    (entry) => statusFor(entry.studentId, entry.status) === "Present",
   ).length;
-  const absentCount = teacherAttendanceRoster.filter(
-    (entry) => attendance[entry.studentId] === "Absent",
+  const lateCount = teacherAttendance.filter(
+    (entry) => statusFor(entry.studentId, entry.status) === "Late",
+  ).length;
+  const absentCount = teacherAttendance.filter(
+    (entry) => statusFor(entry.studentId, entry.status) === "Absent",
   ).length;
 
-  const cycleAttendance = (studentId: string) => {
-    setAttendance((prev) => {
-      const current = prev[studentId] ?? "Present";
-      const next =
-        attendanceStatuses[
-          (attendanceStatuses.indexOf(current) + 1) %
-            attendanceStatuses.length
-        ];
-      return { ...prev, [studentId]: next };
-    });
+  const cycleAttendance = (studentId: string, currentStatus: AttendanceStatus) => {
+    const current = attendance[studentId] ?? currentStatus;
+    const next =
+      attendanceStatuses[
+        (attendanceStatuses.indexOf(current) + 1) % attendanceStatuses.length
+      ];
+    setAttendance((prev) => ({ ...prev, [studentId]: next }));
     setNotice(null);
+  };
+
+  const updateAccess = async (value: boolean) => {
+    if (!activeAccount || savingAccess) return;
+    const previous = accessOpen;
+    setAccessOpen(value);
+    setSavingAccess(true);
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/subjects/instances/${subject.id}`, {
+        method: "PATCH",
+        body: { status: value ? "open" : "locked" },
+      });
+      await reload();
+      setNotice({
+        text: `Student access ${value ? "opened" : "closed"} for ${subject.displayName}.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setAccessOpen(previous);
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not update student access.",
+        tone: "neutral",
+      });
+    } finally {
+      setSavingAccess(false);
+    }
+  };
+
+  const saveAttendance = async () => {
+    if (!activeAccount || savingAttendance || !teacherAttendance.length) return;
+    setSavingAttendance(true);
+    setNotice(null);
+    try {
+      const records = teacherAttendance
+        .map((entry) => {
+          const enrollment = enrollments.find(
+            (item) => item.studentId === entry.studentId,
+          );
+          if (!enrollment) return null;
+          const status = statusFor(entry.studentId, entry.status);
+          return {
+            enrollmentId: enrollment.id,
+            status: status.toLowerCase() as "present" | "late" | "absent",
+          };
+        })
+        .filter(
+          (
+            record,
+          ): record is {
+            enrollmentId: string;
+            status: "present" | "late" | "absent";
+          } => record !== null,
+        );
+      if (sessionInfo) {
+        await request(
+          activeAccount.user.id,
+          `/attendance/sessions/${sessionInfo.id}`,
+          {
+            method: "PUT",
+            body: { topic: sessionInfo.topic, records },
+          },
+        );
+      } else {
+        await request(
+          activeAccount.user.id,
+          `/instances/${subject.id}/attendance/sessions`,
+          {
+            method: "POST",
+            body: {
+              sessionDate: new Date().toISOString().slice(0, 10),
+              topic: "Class session",
+              records,
+            },
+          },
+        );
+      }
+      await reload();
+      setNotice({
+        text: sessionInfo
+          ? `Attendance saved for Session ${sessionInfo.sessionNumber}.`
+          : "Attendance saved for a new session.",
+        tone: "success",
+      });
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error ? error.message : "Could not save attendance.",
+        tone: "neutral",
+      });
+    } finally {
+      setSavingAttendance(false);
+    }
   };
 
   const openPlusAction = () => {
@@ -112,8 +258,35 @@ export default function TeacherSubjectScreen() {
       router.push(`/teacher/upload/${subject.id}/notes`);
       return;
     }
-    setNotice("New attendance session ready for Dec 11, 2026.");
+    setNotice({
+      text: "New attendance session ready — review and save attendance.",
+      tone: "neutral",
+    });
   };
+
+  const openMaterial = (
+    type: "notes" | "assignment" | "announcement",
+    assignmentId?: string,
+  ) => {
+    if (type === "assignment") {
+      if (assignmentId) {
+        router.push(`/teacher/submissions/${subject.id}/${assignmentId}`);
+      }
+      return;
+    }
+    router.push(`/teacher/upload/${subject.id}/${type}`);
+  };
+
+  const sessionHeading = sessionInfo
+    ? `Session ${sessionInfo.sessionNumber} • ${new Date(
+        `${sessionInfo.date}T00:00:00Z`,
+      ).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      })}`
+    : "No sessions recorded yet";
 
   return (
     <Screen>
@@ -128,7 +301,7 @@ export default function TeacherSubjectScreen() {
         value={tab}
         onChange={(next) => setTab(next as TeacherTab)}
       />
-      {notice ? <Notice text={notice} /> : null}
+      {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
 
       {tab === "Content" ? (
         <View style={styles.stack}>
@@ -138,14 +311,18 @@ export default function TeacherSubjectScreen() {
             </Text>
             <Toggle
               value={accessOpen}
-              onChange={(value) => {
-                setAccessOpen(value);
-                setNotice(
-                  `Student access ${value ? "opened" : "closed"} for ${subject.displayName}.`,
-                );
-              }}
+              onChange={(value) => void updateAccess(value)}
             />
           </View>
+
+          <Button
+            label="Subject Settings"
+            icon="settings-outline"
+            variant="secondary"
+            size="sm"
+            onPress={() => router.push(`/teacher/settings/${subject.id}`)}
+            style={styles.selfStart}
+          />
 
           <View style={styles.statsList}>
             <Card style={styles.statCard}>
@@ -168,8 +345,8 @@ export default function TeacherSubjectScreen() {
 
           <SectionHeading title="Subject Materials & Updates" />
           <View style={styles.list}>
-            {subject.id === "math-a" ? (
-              teacherMaterials.map((material) => {
+            {materials.length ? (
+              materials.map((material) => {
                 const tone = subjectTones[material.tone];
                 const icon =
                   material.type === "notes"
@@ -177,17 +354,6 @@ export default function TeacherSubjectScreen() {
                     : material.type === "assignment"
                       ? "clipboard-outline"
                       : "megaphone-outline";
-                const onPress = () => {
-                  if (material.type === "assignment" && material.assignmentId) {
-                    router.push(
-                      `/teacher/submissions/${subject.id}/${material.assignmentId}`,
-                    );
-                  } else if (material.type === "announcement") {
-                    router.push(`/teacher/upload/${subject.id}/announcement`);
-                  } else {
-                    router.push(`/teacher/upload/${subject.id}/notes`);
-                  }
-                };
                 return (
                   <Card key={material.id} style={styles.materialCard}>
                     <View
@@ -210,7 +376,9 @@ export default function TeacherSubjectScreen() {
                           ? "primary"
                           : "secondary"
                       }
-                      onPress={onPress}
+                      onPress={() =>
+                        openMaterial(material.type, material.assignmentId)
+                      }
                     />
                   </Card>
                 );
@@ -257,7 +425,7 @@ export default function TeacherSubjectScreen() {
                 tone="neutral"
               />
               <View style={styles.list}>
-                {mathClassRoster.map((student) => {
+                {roster.map((student) => {
                   const score =
                     selectedAssessment.scores[student.id] ?? null;
                   const letter =
@@ -301,13 +469,14 @@ export default function TeacherSubjectScreen() {
       {tab === "Attendance" ? (
         <View style={styles.stack}>
           <Button
-            label="Save Attendance"
+            label={savingAttendance ? "Saving…" : "Save Attendance"}
             icon="checkmark-outline"
-            onPress={() => setNotice("Attendance saved for Session 18.")}
+            disabled={savingAttendance || !teacherAttendance.length}
+            onPress={() => void saveAttendance()}
             style={styles.selfStart}
           />
           <View style={styles.sessionHeader}>
-            <Text style={styles.sessionHeading}>Session 18 • Dec 9, 2026</Text>
+            <Text style={styles.sessionHeading}>{sessionHeading}</Text>
             <Text style={styles.sessionHint}>
               Tap a status to cycle Present, Late, and Absent.
             </Text>
@@ -318,33 +487,48 @@ export default function TeacherSubjectScreen() {
             <Badge label={`${absentCount} Absent`} tone="danger" />
           </View>
           <View style={styles.list}>
-            {teacherAttendanceRoster.map((entry) => {
-              const student = getRosterStudent(entry.studentId);
-              const status = attendance[entry.studentId] ?? entry.status;
-              return (
-                <Card key={entry.studentId} style={styles.rosterCard}>
-                  <Avatar initials={student.initials} />
-                  <View style={styles.rosterCopy}>
-                    <Text style={styles.rosterName}>{student.name}</Text>
-                    <Text style={styles.rosterMeta}>
-                      {entry.overallPercent}% overall ({entry.attendedLabel})
-                    </Text>
-                  </View>
-                  <Pressable onPress={() => cycleAttendance(entry.studentId)}>
-                    <Badge
-                      label={status}
-                      tone={
-                        status === "Present"
-                          ? "success"
-                          : status === "Late"
-                            ? "warning"
-                            : "danger"
+            {teacherAttendance.length ? (
+              teacherAttendance.map((entry) => {
+                const student = roster.find(
+                  (item) => item.id === entry.studentId,
+                );
+                if (!student) return null;
+                const status = statusFor(entry.studentId, entry.status);
+                return (
+                  <Card key={entry.studentId} style={styles.rosterCard}>
+                    <Avatar initials={student.initials} />
+                    <View style={styles.rosterCopy}>
+                      <Text style={styles.rosterName}>{student.name}</Text>
+                      <Text style={styles.rosterMeta}>
+                        {entry.overallPercent}% overall ({entry.attendedLabel})
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        cycleAttendance(entry.studentId, entry.status)
                       }
-                    />
-                  </Pressable>
-                </Card>
-              );
-            })}
+                    >
+                      <Badge
+                        label={status}
+                        tone={
+                          status === "Present"
+                            ? "success"
+                            : status === "Late"
+                              ? "warning"
+                              : "danger"
+                        }
+                      />
+                    </Pressable>
+                  </Card>
+                );
+              })
+            ) : (
+              <EmptyState
+                icon="calendar-outline"
+                title="No attendance roster"
+                message="Students will appear here once they are enrolled in this subject."
+              />
+            )}
           </View>
         </View>
       ) : null}

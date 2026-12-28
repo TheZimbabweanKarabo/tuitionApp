@@ -1,12 +1,12 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { currentStudent, getSubject } from "@tuition/shared";
 import {
   Badge,
   BrandHeader,
   Button,
   Card,
+  EmptyState,
   Notice,
   PageTitle,
   PressableCard,
@@ -14,19 +14,35 @@ import {
   SectionHeading,
   SubjectIconTile,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import { colors, radius, spacing, typography } from "../../../theme";
 
 export default function StudentGradesScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const [reportReady, setReportReady] = useState(false);
-  const subjects = currentStudent.subjectIds.map(getSubject);
+  const student = snapshot.student;
+  const term = snapshot.subjects[0]?.term ?? "Current term";
+
+  if (!student) {
+    return (
+      <Screen>
+        <BrandHeader right="none" />
+        <EmptyState
+          icon="person-outline"
+          title="Student profile unavailable"
+          message="Your grades could not be loaded for this account."
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       <BrandHeader right="none" />
       <PageTitle
         title="My Grades"
-        subtitle={`Fall 2026 Academic Performance • ${currentStudent.name}`}
+        subtitle={`${term} Academic Performance • ${student.name}`}
       />
       <Button
         label={reportReady ? "Report Generated" : "Generate Report"}
@@ -35,31 +51,31 @@ export default function StudentGradesScreen() {
         style={styles.reportButton}
       />
       {reportReady ? (
-        <Notice text="Your Fall 2026 academic report is ready to download." />
+        <Notice text={`Your ${term} academic report is ready to download.`} />
       ) : null}
 
       <View style={styles.metrics}>
         <Card style={styles.metricCard}>
           <Text style={styles.metricLabel}>Overall Average</Text>
           <Text style={styles.metricValue}>
-            {currentStudent.overallAverage.toFixed(1)}%
+            {student.overallAverage.toFixed(1)}%
           </Text>
         </Card>
         <Card style={styles.metricCard}>
           <Text style={styles.metricLabel}>Attendance Rate</Text>
           <Text style={styles.metricValue}>
-            {currentStudent.attendanceRate.toFixed(1)}%
+            {student.attendanceRate.toFixed(1)}%
           </Text>
         </Card>
         <Card style={styles.metricCard}>
           <Text style={styles.metricLabel}>Highest Subject</Text>
-          <Text style={styles.metricText}>{currentStudent.highestSubject}</Text>
+          <Text style={styles.metricText}>{student.highestSubject}</Text>
         </Card>
       </View>
 
       <SectionHeading title="Subject Breakdown" />
       <View style={styles.list}>
-        {subjects.map((subject) => (
+        {snapshot.subjects.map((subject) => (
           <PressableCard
             key={subject.id}
             onPress={() =>
@@ -71,11 +87,13 @@ export default function StudentGradesScreen() {
             <View style={styles.subjectCopy}>
               <Text style={styles.subjectTitle}>{subject.displayName}</Text>
               <Text style={styles.subjectMeta}>
-                {subject.teacher} • {subject.studentAttendance}% attendance
+                {subject.teacher} • {subject.studentAttendance ?? 0}% attendance
               </Text>
             </View>
             <View style={styles.gradeBlock}>
-              <Text style={styles.gradePercent}>{subject.studentGrade}%</Text>
+              <Text style={styles.gradePercent}>
+                {subject.studentGrade != null ? `${subject.studentGrade}%` : "–"}
+              </Text>
               <Badge label={subject.studentLetter ?? "–"} tone="neutral" />
             </View>
           </PressableCard>

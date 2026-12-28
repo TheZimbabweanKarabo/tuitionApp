@@ -8,13 +8,8 @@ import {
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import {
-  allAssignments,
-  currentStudent,
-  getSubject,
-  studentHomeActivities,
-  type StudentActivityItem,
-} from "@tuition/shared";
+import type { StudentActivityItem } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
@@ -39,15 +34,17 @@ const activityFilters = ["All", "Materials", "Deadlines"];
 
 export default function StudentHomePage() {
   const navigate = useNavigate();
+  const snapshot = useWorkspaceSnapshot();
   const [filter, setFilter] = useState("All");
 
-  const math = getSubject("math-a");
-  const activities = studentHomeActivities.filter((activity) => {
+  const student = snapshot.student;
+  const featured = snapshot.subjects[0];
+  const activities = snapshot.studentHomeActivities.filter((activity) => {
     if (filter === "Materials") return activity.category === "materials";
     if (filter === "Deadlines") return activity.category === "deadlines";
     return true;
   });
-  const upcoming = allAssignments
+  const upcoming = snapshot.allAssignments
     .filter((assignment) => assignment.status === "pending")
     .slice(0, 3);
 
@@ -62,30 +59,36 @@ export default function StudentHomePage() {
   return (
     <div className={styles.page}>
       <PageHeader
-        title={`Hello, ${currentStudent.firstName}!`}
+        title={`Hello, ${student?.firstName ?? snapshot.account.fullName}!`}
         subtitle="It's good to see you again."
       />
 
       <div className={styles.columns}>
         <div className={styles.mainColumn}>
-          <Card className={styles.heroCard}>
-            <div className={styles.heroLeft}>
-              <SubjectIconTile icon={math.icon} color={math.color} size={52} />
-              <div className={styles.heroCopy}>
-                <span className={styles.heroEyebrow}>Continue learning</span>
-                <h2 className={styles.heroTitle}>{math.displayName}</h2>
-                <p className={styles.heroMeta}>
-                  {math.teacher} • {math.schedule} • {math.room}
-                </p>
+          {featured ? (
+            <Card className={styles.heroCard}>
+              <div className={styles.heroLeft}>
+                <SubjectIconTile
+                  icon={featured.icon}
+                  color={featured.color}
+                  size={52}
+                />
+                <div className={styles.heroCopy}>
+                  <span className={styles.heroEyebrow}>Continue learning</span>
+                  <h2 className={styles.heroTitle}>{featured.displayName}</h2>
+                  <p className={styles.heroMeta}>
+                    {featured.teacher} • {featured.schedule} • {featured.room}
+                  </p>
+                </div>
               </div>
-            </div>
-            <Button
-              label="Continue"
-              onClick={() =>
-                navigate(`/student/subjects/${math.id}/notes`)
-              }
-            />
-          </Card>
+              <Button
+                label="Continue"
+                onClick={() =>
+                  navigate(`/student/subjects/${featured.id}/notes`)
+                }
+              />
+            </Card>
+          ) : null}
 
           <SectionHeading
             title="Recent Activity"
@@ -97,6 +100,10 @@ export default function StudentHomePage() {
               activities.map((activity) => {
                 const Icon = activityIcons[activity.icon];
                 const tone = subjectTones[activity.tone];
+                const subject = snapshot.subjects.find(
+                  (item) => item.id === activity.subjectId,
+                );
+                const locked = subject?.status !== "open";
                 return (
                   <Card key={activity.id} className={styles.activityCard}>
                     <span
@@ -110,9 +117,12 @@ export default function StudentHomePage() {
                       <p className={styles.activityMeta}>{activity.subtitle}</p>
                     </div>
                     <Button
-                      label="Open"
+                      label={locked ? "Locked" : "Open"}
                       size="sm"
-                      onClick={() => openActivity(activity)}
+                      disabled={locked}
+                      onClick={() => {
+                        if (!locked) openActivity(activity);
+                      }}
                     />
                   </Card>
                 );
@@ -136,31 +146,31 @@ export default function StudentHomePage() {
               </Link>
             </div>
             <div className={styles.subjectList}>
-              {currentStudent.subjectIds.map((subjectId) => {
-                const subject = getSubject(subjectId);
-                return (
-                  <Link
-                    key={subject.id}
-                    to={`/student/subjects/${subject.id}/notes`}
-                    className={styles.subjectRow}
-                  >
-                    <SubjectIconTile
-                      icon={subject.icon}
-                      color={subject.color}
-                      size={38}
-                    />
-                    <span className={styles.subjectCopy}>
-                      <span className={styles.subjectName}>
-                        {subject.displayName}
-                      </span>
-                      <span className={styles.subjectMeta}>
-                        {subject.teacher}
-                      </span>
+              {snapshot.subjects.map((subject) => (
+                <Link
+                  key={subject.id}
+                  to={`/student/subjects/${subject.id}/notes`}
+                  className={styles.subjectRow}
+                >
+                  <SubjectIconTile
+                    icon={subject.icon}
+                    color={subject.color}
+                    size={38}
+                  />
+                  <span className={styles.subjectCopy}>
+                    <span className={styles.subjectName}>
+                      {subject.displayName}
                     </span>
-                    <Badge label={`${subject.studentGrade}%`} tone="neutral" />
-                  </Link>
-                );
-              })}
+                    <span className={styles.subjectMeta}>
+                      {subject.teacher}
+                    </span>
+                  </span>
+                  <Badge
+                    label={`${subject.studentGrade ?? "–"}%`}
+                    tone="neutral"
+                  />
+                </Link>
+              ))}
             </div>
           </Card>
 
@@ -173,7 +183,9 @@ export default function StudentHomePage() {
             </div>
             <div className={styles.deadlineList}>
               {upcoming.map((assignment) => {
-                const subject = getSubject(assignment.subjectId);
+                const subject = snapshot.subjects.find(
+                  (item) => item.id === assignment.subjectId,
+                );
                 return (
                   <Link
                     key={assignment.id}
@@ -185,7 +197,8 @@ export default function StudentHomePage() {
                         {assignment.title}
                       </span>
                       <span className={styles.deadlineMeta}>
-                        {subject.displayName} • {assignment.dueLabel}
+                        {subject?.displayName ?? "Subject"} •{" "}
+                        {assignment.dueLabel}
                       </span>
                     </span>
                     <span className={styles.deadlinePoints}>

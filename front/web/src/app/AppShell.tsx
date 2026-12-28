@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, Outlet, useLocation } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Award,
   BookOpen,
@@ -10,12 +10,15 @@ import {
   LayoutGrid,
   ListChecks,
   LogOut,
+  RefreshCw,
   Settings,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { DemoRole } from "@tuition/shared";
-import { getRoleFromPathname } from "./role";
+import type { DemoRole, WorkspaceSnapshot } from "@tuition/shared";
+import { useAuth } from "../context/AuthContext";
+import { useWorkspace } from "../context/WorkspaceContext";
+import { getRoleFromPathname, roleHome, roleLabel } from "./role";
 import styles from "./AppShell.module.css";
 
 interface NavItem {
@@ -24,44 +27,45 @@ interface NavItem {
   icon: LucideIcon;
 }
 
-const roleHome: Record<DemoRole, string> = {
-  student: "/student/home",
-  teacher: "/teacher/home",
-  admin: "/admin/instances",
-};
-
-const navByRole: Record<DemoRole, NavItem[]> = {
-  student: [
-    { to: "/student/home", label: "Student home", icon: House },
-    { to: "/student/subjects", label: "All subjects", icon: BookOpen },
-    { to: "/student/grades", label: "My grades", icon: Award },
-    { to: "/student/agenda", label: "Assignments", icon: ClipboardList },
-  ],
-  teacher: [
-    { to: "/teacher/home", label: "Teacher home", icon: House },
-    { to: "/teacher/subjects", label: "My subjects", icon: GraduationCap },
-    { to: "/teacher/grading", label: "Grading", icon: ListChecks },
-  ],
-  admin: [
+function getNavItems(role: DemoRole, snapshot: WorkspaceSnapshot | null): NavItem[] {
+  if (role === "student") {
+    return [
+      { to: "/student/home", label: "Student home", icon: House },
+      { to: "/student/subjects", label: "All subjects", icon: BookOpen },
+      { to: "/student/grades", label: "My grades", icon: Award },
+      { to: "/student/agenda", label: "Assignments", icon: ClipboardList },
+    ];
+  }
+  if (role === "teacher") {
+    return [
+      { to: "/teacher/home", label: "Teacher home", icon: House },
+      { to: "/teacher/subjects", label: "My subjects", icon: GraduationCap },
+      { to: "/teacher/grading", label: "Grading", icon: ListChecks },
+    ];
+  }
+  const firstInstanceId = snapshot?.subjects[0]?.id;
+  return [
     { to: "/admin/instances", label: "Subject instances", icon: LayoutGrid },
     { to: "/admin/people", label: "Faculty & students", icon: Users },
     {
-      to: "/admin/instances/math-a/assignments",
+      to: firstInstanceId
+        ? `/admin/instances/${firstInstanceId}/assignments`
+        : "/admin/instances",
       label: "Assign teachers & students",
       icon: ClipboardCheck,
     },
     { to: "/admin/profiles/new", label: "Create profile", icon: Settings },
-  ],
-};
+  ];
+}
 
 function isItemActive(item: NavItem, pathname: string): boolean {
-  if (item.to === "/admin/instances") {
+  if (item.label === "Subject instances") {
     return (
       pathname.startsWith("/admin/instances") &&
       !pathname.includes("/assignments")
     );
   }
-  if (item.to === "/admin/instances/math-a/assignments") {
+  if (item.label === "Assign teachers & students") {
     return pathname.startsWith("/admin/instances/") && pathname.endsWith("/assignments");
   }
   if (item.to === "/teacher/subjects") {
@@ -72,16 +76,33 @@ function isItemActive(item: NavItem, pathname: string): boolean {
 
 export function AppShell() {
   const location = useLocation();
-  const role = getRoleFromPathname(location.pathname);
-  const navItems = navByRole[role];
+  const navigate = useNavigate();
+  const { activeAccount, logout } = useAuth();
+  const { snapshot, loading, error, reload } = useWorkspace();
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  if (!activeAccount) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const role = getRoleFromPathname(location.pathname);
+  if (role !== activeAccount.user.role) {
+    return <Navigate to={roleHome[activeAccount.user.role]} replace />;
+  }
+
+  const navItems = getNavItems(role, snapshot);
+
+  const signOut = async () => {
+    await logout(activeAccount.user.id);
+    navigate("/login", { replace: true });
+  };
+
   return (
     <div className={styles.shell}>
-      <aside className={styles.sidebar} aria-label={`${role} navigation`}>
+      <aside className={styles.sidebar} aria-label={`${roleLabel[role]} navigation`}>
         <Link to={roleHome[role]} className={styles.logo} aria-label="Klas home">
           K.
         </Link>
@@ -91,7 +112,7 @@ export function AppShell() {
             const active = isItemActive(item, location.pathname);
             return (
               <Link
-                key={item.to}
+                key={item.label}
                 to={item.to}
                 title={item.label}
                 aria-label={item.label}
@@ -103,18 +124,44 @@ export function AppShell() {
             );
           })}
         </nav>
-        <Link
-          to="/student/home"
+        <button
+          type="button"
+          onClick={() => void signOut()}
           className={styles.logout}
-          title="Exit demo (back to student)"
-          aria-label="Exit demo and return to student view"
+          title="Sign out"
+          aria-label={`Sign out of ${activeAccount.user.fullName}`}
         >
           <LogOut size={19} strokeWidth={2} />
-        </Link>
+        </button>
       </aside>
 
       <main className={styles.main}>
-        <Outlet />
+        {!snapshot && loading ? (
+          <div className={styles.statePanel} role="status">
+            <span className={styles.stateSpinner} aria-hidden="true" />
+            <h1 className={styles.stateTitle}>Loading your workspace</h1>
+            <p className={styles.stateText}>
+              Pulling subjects, grades, and rosters from the database.
+            </p>
+          </div>
+        ) : null}
+
+        {!snapshot && !loading && error ? (
+          <div className={styles.statePanel} role="alert">
+            <h1 className={styles.stateTitle}>We couldn&apos;t load your workspace</h1>
+            <p className={styles.stateText}>{error}</p>
+            <button
+              type="button"
+              className={styles.stateButton}
+              onClick={() => void reload()}
+            >
+              <RefreshCw size={16} strokeWidth={2.2} />
+              Try again
+            </button>
+          </div>
+        ) : null}
+
+        {snapshot ? <Outlet /> : null}
       </main>
     </div>
   );

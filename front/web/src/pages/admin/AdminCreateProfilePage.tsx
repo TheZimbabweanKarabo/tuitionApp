@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { CheckCircle2, Circle, Search, UserPlus } from "lucide-react";
-import { adminInstanceIds, getSubject } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
@@ -17,15 +21,19 @@ import styles from "./AdminCreateProfilePage.module.css";
 
 type ProfileType = "Faculty" | "Student";
 
-const subjectTermTags: Record<string, string> = {
-  "math-a": "Group A",
-  "physics-b": "Form 1",
-  "biology-a": "Form 1",
-  "english-c": "Form 2",
-};
+function departmentCode(name: string): string {
+  const base = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "")
+    .slice(0, 10);
+  return `${base || "DEPT"}${Math.floor(100 + Math.random() * 900)}`;
+}
 
 export default function AdminCreateProfilePage() {
-  const subjects = adminInstanceIds.map(getSubject);
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const subjects = snapshot.subjects;
 
   const [profileType, setProfileType] = useState<ProfileType>("Faculty");
   const [fullName, setFullName] = useState("");
@@ -39,6 +47,7 @@ export default function AdminCreateProfilePage() {
     () => new Set(),
   );
   const [subjectQuery, setSubjectQuery] = useState("");
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
@@ -60,7 +69,64 @@ export default function AdminCreateProfilePage() {
     setNotice(null);
   };
 
-  const submit = () => {
+  const resolveDepartmentId = async (userId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const list = await request<{
+      items: Array<{ id: string; name: string }>;
+    }>(userId, "/departments");
+    const existing = list.items.find(
+      (item) => item.name.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existing) return existing.id;
+    const created = await request<{ department: { id: string } }>(
+      userId,
+      "/departments",
+      {
+        method: "POST",
+        body: { name: trimmed, code: departmentCode(trimmed) },
+      },
+    );
+    return created.department.id;
+  };
+
+  const assignSubject = async (
+    userId: string,
+    subjectId: string,
+    personId: string,
+    role: ProfileType,
+  ) => {
+    if (role === "Student") {
+      const current = await request<{
+        items: Array<{ studentId: string }>;
+      }>(userId, `/instances/${subjectId}/enrollments`);
+      const studentIds = Array.from(
+        new Set([...current.items.map((item) => item.studentId), personId]),
+      );
+      await request(userId, `/instances/${subjectId}/enrollments`, {
+        method: "PUT",
+        body: { studentIds },
+      });
+      return;
+    }
+    const detail = await request<{
+      teachers: Array<{ teacherId: string; isLead: boolean }>;
+    }>(userId, `/subjects/instances/${subjectId}`);
+    const existingIds = detail.teachers.map((teacher) => teacher.teacherId);
+    const lead = detail.teachers.find((teacher) => teacher.isLead);
+    const teacherIds = Array.from(new Set([...existingIds, personId]));
+    await request(userId, `/subjects/instances/${subjectId}/teachers`, {
+      method: "PUT",
+      body: {
+        teacherIds,
+        leadTeacherId: lead?.teacherId ?? teacherIds[0] ?? null,
+      },
+    });
+  };
+
+  const submit = async () => {
+    if (!activeAccount || saving) return;
+    const userId = activeAccount.user.id;
     if (!fullName.trim() || !email.trim()) {
       setNotice({
         text: "Add a full name and email address before creating the profile.",
@@ -68,7 +134,14 @@ export default function AdminCreateProfilePage() {
       });
       return;
     }
-    if (password && password.length < 8) {
+    if (!directoryId.trim()) {
+      setNotice({
+        text: "Add a directory ID before creating the profile.",
+        tone: "neutral",
+      });
+      return;
+    }
+    if (!password || password.length < 8) {
       setNotice({
         text: "Initial password must be at least 8 characters.",
         tone: "neutral",
@@ -79,12 +152,69 @@ export default function AdminCreateProfilePage() {
       setNotice({ text: "Passwords do not match.", tone: "neutral" });
       return;
     }
-    setNotice({
-      text: `${profileType} profile created for ${fullName.trim()} with ${selectedSubjects.size} assigned ${
-        selectedSubjects.size === 1 ? "subject" : "subjects"
-      }.`,
-      tone: "success",
-    });
+
+    setSaving(true);
+    setNotice(null);
+    try {
+      const departmentId =
+        profileType === "Faculty"
+          ? await resolveDepartmentId(userId, department)
+          : null;
+      const created = await request<{ user: { id: string } }>(userId, "/users", {
+        method: "POST",
+        body: {
+          email: email.trim(),
+          password,
+          fullName: fullName.trim(),
+          role: profileType === "Faculty" ? "teacher" : "student",
+          status: allowImmediate ? "active" : "closed",
+          directoryId: directoryId.trim(),
+          ...(profileType === "Faculty"
+            ? { departmentId }
+            : { form: department.trim() || null }),
+        },
+      });
+      const personId = created.user.id;
+
+      let assignmentError: string | null = null;
+      for (const subjectId of selectedSubjects) {
+        try {
+          await assignSubject(userId, subjectId, personId, profileType);
+        } catch (error) {
+          assignmentError =
+            error instanceof Error
+              ? error.message
+              : "Some subject assignments could not be saved.";
+          break;
+        }
+      }
+      await reload();
+      if (assignmentError) {
+        setNotice({
+          text: `Profile created for ${fullName.trim()}, but ${assignmentError}`,
+          tone: "neutral",
+        });
+        return;
+      }
+      setNotice({
+        text: `${profileType} profile created for ${fullName.trim()} with ${selectedSubjects.size} assigned ${
+          selectedSubjects.size === 1 ? "subject" : "subjects"
+        }.`,
+        tone: "success",
+      });
+      setPassword("");
+      setConfirmPassword("");
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not create the profile.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -94,7 +224,12 @@ export default function AdminCreateProfilePage() {
         title="Create New Profile"
         subtitle="Add a faculty member or student account and configure initial access."
         actions={
-          <Button label="Create Profile" icon={UserPlus} onClick={submit} />
+          <Button
+            label={saving ? "Creating…" : "Create Profile"}
+            icon={UserPlus}
+            disabled={saving}
+            onClick={() => void submit()}
+          />
         }
       />
 
@@ -135,10 +270,14 @@ export default function AdminCreateProfilePage() {
                 type="email"
               />
               <Field
-                label="Department"
+                label={profileType === "Faculty" ? "Department" : "Form / Grade Level"}
                 value={department}
                 onChange={setDepartment}
-                placeholder="e.g. Mathematics Dept."
+                placeholder={
+                  profileType === "Faculty"
+                    ? "e.g. Mathematics Dept."
+                    : "e.g. Form 1"
+                }
               />
               <Field
                 label="Directory ID"
@@ -227,8 +366,7 @@ export default function AdminCreateProfilePage() {
                         {subject.name} — {subject.adminBatchLabel}
                       </span>
                       <span className={styles.subjectMeta}>
-                        {subject.term} •{" "}
-                        {subjectTermTags[subject.id] ?? subject.adminBatchLabel}
+                        {subject.term} • {subject.adminBatchLabel}
                       </span>
                     </span>
                   </button>

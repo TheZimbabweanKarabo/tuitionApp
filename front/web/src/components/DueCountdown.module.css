@@ -1,0 +1,57 @@
+.countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 13px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.caption {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.time {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.upcoming {
+  color: var(--indigo);
+  background: var(--indigo-soft);
+  border-color: #dfe2ff;
+}
+
+.due {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: #f4e3ba;
+}
+
+.overdue {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: #f5d0d0;
+}
+
+.unavailable {
+  color: var(--muted);
+  background: var(--surface);
+  border-color: var(--border);
+}

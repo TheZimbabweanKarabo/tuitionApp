@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Lock, Plus, Search } from "lucide-react";
-import { adminInstanceIds, getSubject } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
@@ -15,9 +15,10 @@ import styles from "./AdminInstancesPage.module.css";
 
 export default function AdminInstancesPage() {
   const navigate = useNavigate();
+  const snapshot = useWorkspaceSnapshot();
   const [query, setQuery] = useState("");
 
-  const subjects = adminInstanceIds.map(getSubject);
+  const subjects = snapshot.subjects;
   const filtered = subjects.filter((subject) =>
     `${subject.name} ${subject.batch} ${subject.term} ${subject.teacher} ${subject.adminBatchLabel} ${subject.adminStatusLabel}`
       .toLowerCase()

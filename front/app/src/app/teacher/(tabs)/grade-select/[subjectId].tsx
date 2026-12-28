@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { getSubject, teacherAssessments } from "@tuition/shared";
 import {
   Button,
   Card,
@@ -14,6 +13,11 @@ import {
   SectionHeading,
   SubjectIconTile,
 } from "../../../../components/ui";
+import { useAuth } from "../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import { colors, spacing, typography } from "../../../../theme";
 
@@ -25,27 +29,78 @@ const assessmentIcons: Record<string, keyof typeof Ionicons.glyphMap> = {
 
 export default function TeacherGradeSelectScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const params = useLocalSearchParams<{ subjectId: string }>();
-  const subject = getSubject(String(params.subjectId));
-  const goBack = useGoBack(`/teacher/subject/${subject.id}?tab=grades`);
+  const subject = snapshot.subjects.find(
+    (item) => item.id === String(params.subjectId),
+  );
+  const goBack = useGoBack(
+    subject
+      ? `/teacher/subject/${subject.id}?tab=grades`
+      : "/teacher/subjects",
+  );
 
   const [name, setName] = useState("");
   const [maxPoints, setMaxPoints] = useState("100");
   const [notice, setNotice] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  const assessments = teacherAssessments.filter(
+  if (!subject) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="clipboard-outline"
+          title="Subject not found"
+          message="Choose a subject from your teaching schedule."
+        />
+      </Screen>
+    );
+  }
+
+  const assessments = snapshot.teacherAssessments.filter(
     (item) => item.subjectId === subject.id,
   );
 
-  const createAndGrade = () => {
+  const createAndGrade = async () => {
+    if (!activeAccount || creating) return;
     if (!name.trim()) {
       setNotice("Enter an assessment name to continue.");
       return;
     }
+    setCreating(true);
     setNotice(null);
-    router.push(
-      `/teacher/grade-entry/${subject.id}/custom?name=${encodeURIComponent(name.trim())}&max=${encodeURIComponent(maxPoints || "100")}`,
-    );
+    try {
+      const maxScore = Math.max(1, Math.round(Number(maxPoints) || 100));
+      const created = await request<{ assessment: { id: string } }>(
+        activeAccount.user.id,
+        `/instances/${subject.id}/assessments`,
+        {
+          method: "POST",
+          body: { type: "quiz", title: name.trim(), maxScore },
+        },
+      );
+      await reload();
+      setName("");
+      setMaxPoints("100");
+      router.push(
+        `/teacher/grade-entry/${subject.id}/${created.assessment.id}`,
+      );
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not create the assessment.",
+      );
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -80,7 +135,12 @@ export default function TeacherGradeSelectScreen() {
           placeholder="100"
           keyboardType="number-pad"
         />
-        <Button label="Create & Grade" size="lg" onPress={createAndGrade} />
+        <Button
+          label={creating ? "Creating…" : "Create & Grade"}
+          size="lg"
+          disabled={creating}
+          onPress={() => void createAndGrade()}
+        />
       </Card>
       {notice ? <Notice text={notice} tone="neutral" /> : null}
 

@@ -116,3 +116,27 @@
   font-weight: 500;
   color: var(--muted);
 }
+
+.menuDivider {
+  height: 1px;
+  margin: 6px 6px;
+  background: var(--border);
+}
+
+.menuAction {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.menuAction:hover {
+  background: var(--surface);
+}

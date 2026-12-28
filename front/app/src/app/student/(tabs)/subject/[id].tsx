@@ -2,17 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import {
-  attendanceBySubject,
-  getAssignments,
-  getSubject,
-  mathAttendanceSessions,
-  notesBySubject,
-  studentAssessmentsBySubject,
-  type AssignmentItem,
-  type AttendanceLogEntry,
-  type StudentAssessment,
-} from "@tuition/shared";
+import type { AssignmentItem, StudentAssessment } from "@tuition/shared";
 import {
   Badge,
   Button,
@@ -26,6 +16,7 @@ import {
   SubjectIconTile,
 } from "../../../../components/ui";
 import { UnderlineTabs } from "../../../../components/UnderlineTabs";
+import { useWorkspaceSnapshot } from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import {
   colors,
@@ -60,25 +51,13 @@ const assessmentIcon: Record<StudentAssessment["category"], keyof typeof Ionicon
   diagnostic: "stats-chart-outline",
 };
 
-function fallbackAttendance(subjectName: string): AttendanceLogEntry[] {
-  const topics = [
-    `${subjectName} Integration Techniques`,
-    "Definite Integrals",
-    "Antiderivatives",
-    "Optimization Problems",
-    "Related Rates",
-  ];
-  return mathAttendanceSessions.map((entry, index) => ({
-    ...entry,
-    id: `${subjectName}-${entry.id}`,
-    topic: index === 0 ? topics[0] : topics[index],
-  }));
-}
-
 export default function StudentSubjectScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const params = useLocalSearchParams<{ id: string; tab?: string }>();
-  const subject = getSubject(String(params.id));
+  const subject = snapshot.subjects.find(
+    (item) => item.id === String(params.id),
+  );
   const goBack = useGoBack("/student/subjects");
 
   const [tab, setTab] = useState<SubjectTab>(parseTab(params.tab));
@@ -90,25 +69,45 @@ export default function StudentSubjectScreen() {
     if (params.tab) setTab(parseTab(params.tab));
   }, [params.tab]);
 
-  const notes = notesBySubject[subject.id] ?? [];
-  const assignments = getAssignments(subject.id).filter((item) => {
-    if (assignmentFilter === "All") return true;
-    return assignmentStatusMeta[item.status].filter === assignmentFilter;
-  });
-  const assessments = (studentAssessmentsBySubject[subject.id] ?? []).filter(
-    (assessment) => {
-      if (gradeFilter === "Exams") return assessment.category === "exam";
-      if (gradeFilter === "Quizzes") return assessment.category === "quiz";
-      return true;
+  if (!subject) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Subject unavailable"
+          subtitle="This subject could not be found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="book-outline"
+          title="Subject not found"
+          message="Choose a subject from your enrolled schedule."
+        />
+      </Screen>
+    );
+  }
+
+  const notes = snapshot.notesBySubject[subject.id] ?? [];
+  const assignments = (snapshot.assignmentsBySubject[subject.id] ?? []).filter(
+    (item) => {
+      if (assignmentFilter === "All") return true;
+      return assignmentStatusMeta[item.status].filter === assignmentFilter;
     },
   );
-  const sessions =
-    attendanceBySubject[subject.id] ?? fallbackAttendance(subject.name);
+  const assessments = (
+    snapshot.studentAssessmentsBySubject[subject.id] ?? []
+  ).filter((assessment) => {
+    if (gradeFilter === "Exams") return assessment.category === "exam";
+    if (gradeFilter === "Quizzes") return assessment.category === "quiz";
+    return true;
+  });
+  const sessions = snapshot.attendanceBySubject[subject.id] ?? [];
+  const attendanceSummary = snapshot.attendanceSummaryBySubject[subject.id];
+  const studentName = snapshot.student?.name ?? snapshot.account.fullName;
 
   const subtitle =
     tab === "Notes"
       ? `${subject.term} • ${subject.teacher}`
-      : `Alex Rivera • ${subject.teacher} • ${subject.term}`;
+      : `${studentName} • ${subject.teacher} • ${subject.term}`;
 
   return (
     <Screen>
@@ -284,37 +283,45 @@ export default function StudentSubjectScreen() {
             <View style={styles.attendanceCopy}>
               <Text style={styles.attendanceTitle}>Overall Attendance</Text>
               <Text style={styles.attendanceMeta}>
-                {subject.id === "math-a"
-                  ? "17 of 18 sessions attended"
-                  : `${Math.round((subject.studentAttendance ?? 90) * 0.18)} of 18 sessions attended`}
+                {attendanceSummary
+                  ? `${attendanceSummary.attendedSessions} of ${attendanceSummary.totalSessions} sessions attended`
+                  : "No sessions recorded yet"}
               </Text>
             </View>
             <Text style={styles.attendancePercent}>
-              {subject.studentAttendance}%
+              {attendanceSummary?.percent ?? subject.studentAttendance ?? 0}%
             </Text>
           </View>
           <SectionHeading title="Session Log" />
           <View style={styles.list}>
-            {sessions.map((session) => (
-              <Card key={session.id} style={styles.sessionCard}>
-                <View style={styles.sessionCopy}>
-                  <Text style={styles.sessionTitle}>
-                    Session {session.sessionNumber} • {session.topic}
-                  </Text>
-                  <Text style={styles.sessionMeta}>{session.dateLabel}</Text>
-                </View>
-                <Badge
-                  label={session.status}
-                  tone={
-                    session.status === "Present"
-                      ? "success"
-                      : session.status === "Late"
-                        ? "warning"
-                        : "danger"
-                  }
-                />
-              </Card>
-            ))}
+            {sessions.length ? (
+              sessions.map((session) => (
+                <Card key={session.id} style={styles.sessionCard}>
+                  <View style={styles.sessionCopy}>
+                    <Text style={styles.sessionTitle}>
+                      Session {session.sessionNumber} • {session.topic}
+                    </Text>
+                    <Text style={styles.sessionMeta}>{session.dateLabel}</Text>
+                  </View>
+                  <Badge
+                    label={session.status}
+                    tone={
+                      session.status === "Present"
+                        ? "success"
+                        : session.status === "Late"
+                          ? "warning"
+                          : "danger"
+                    }
+                  />
+                </Card>
+              ))
+            ) : (
+              <EmptyState
+                icon="calendar-outline"
+                title="No attendance yet"
+                message="Attendance sessions will appear here once your teacher records them."
+              />
+            )}
           </View>
         </View>
       ) : null}

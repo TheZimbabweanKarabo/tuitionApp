@@ -16,11 +16,32 @@ import { announcementsRouter } from "./modules/announcements/routes.js";
 import { reportsRouter } from "./modules/reports/routes.js";
 import { dashboardRouter } from "./modules/dashboard/routes.js";
 import { activityRouter } from "./modules/activity/routes.js";
+import { workspaceRouter } from "./modules/workspace/routes.js";
 
 export const app = express();
 
+const allowedOrigins = new Set(
+  env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
+);
+if (env.NODE_ENV === "development") {
+  for (const origin of [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8081",
+    "http://127.0.0.1:8081"
+  ]) {
+    allowedOrigins.add(origin);
+  }
+}
+
 app.use(helmet());
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    callback(null, false);
+  },
+  credentials: true
+}));
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
@@ -40,6 +61,7 @@ app.use("/api", announcementsRouter);
 app.use("/api", reportsRouter);
 app.use("/api", dashboardRouter);
 app.use("/api", activityRouter);
+app.use("/api/workspace", workspaceRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found" } });

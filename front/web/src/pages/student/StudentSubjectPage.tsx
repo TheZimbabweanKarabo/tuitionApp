@@ -12,15 +12,8 @@ import {
   Sigma,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import {
-  attendanceBySubject,
-  currentStudent,
-  getAssignments,
-  getSubject,
-  notesBySubject,
-  studentAssessmentsBySubject,
-  type AssignmentItem,
-} from "@tuition/shared";
+import type { AssignmentItem } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
@@ -78,30 +71,55 @@ const assessmentIcons: Record<string, LucideIcon> = {
 export default function StudentSubjectPage() {
   const navigate = useNavigate();
   const params = useParams<{ subjectId: string; tab?: string }>();
-  const subject = getSubject(params.subjectId ?? "math-a");
-  const tab = parseTab(params.tab);
-  const tone = subjectTones[subject.color];
-  const locked = subject.status === "locked";
-
+  const snapshot = useWorkspaceSnapshot();
   const [notice, setNotice] = useState<string | null>(null);
   const [assignmentFilter, setAssignmentFilter] = useState("All");
   const [assessmentFilter, setAssessmentFilter] = useState("All");
 
-  const notes = notesBySubject[subject.id] ?? [];
-  const assignments = getAssignments(subject.id);
+  const subject =
+    snapshot.subjects.find((item) => item.id === params.subjectId) ??
+    snapshot.subjects[0];
+
+  if (!subject) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/student/subjects"
+          title="No subjects"
+          subtitle="You are not enrolled in any subjects yet."
+        />
+        <EmptyState
+          icon={Inbox}
+          title="Nothing enrolled"
+          message="Your subjects will appear here once an administrator enrolls you."
+        />
+      </div>
+    );
+  }
+
+  const tab = parseTab(params.tab);
+  const tone = subjectTones[subject.color];
+  const locked = subject.status === "locked";
+
+  const notes = snapshot.notesBySubject[subject.id] ?? [];
+  const assignments = snapshot.assignmentsBySubject[subject.id] ?? [];
   const filteredAssignments = assignments.filter((assignment) => {
     if (assignmentFilter === "All") return true;
     return assignmentStatus[assignment.status].filter === assignmentFilter;
   });
-  const assessments = studentAssessmentsBySubject[subject.id] ?? [];
+  const assessments = snapshot.studentAssessmentsBySubject[subject.id] ?? [];
   const filteredAssessments = assessments.filter((assessment) => {
     if (assessmentFilter === "All") return true;
     if (assessmentFilter === "Exams") return assessment.category === "exam";
     return assessment.category === "quiz";
   });
-  const sessions = attendanceBySubject[subject.id] ?? [];
-  const attendancePercent = subject.studentAttendance ?? 0;
-  const attendedSessions = Math.round((attendancePercent / 100) * 18);
+  const sessions = snapshot.attendanceBySubject[subject.id] ?? [];
+  const summary = snapshot.attendanceSummaryBySubject[subject.id];
+  const attendancePercent = summary?.percent ?? subject.studentAttendance ?? 0;
+  const attendedSessions =
+    summary?.attendedSessions ??
+    Math.round((attendancePercent / 100) * sessions.length);
+  const totalSessions = summary?.totalSessions ?? sessions.length;
 
   const changeTab = (next: string) => {
     setNotice(null);
@@ -114,7 +132,7 @@ export default function StudentSubjectPage() {
         backTo="/student/subjects"
         title={subject.displayName}
         titleAccessory={<Badge label={subject.term} tone="neutral" />}
-        subtitle={`${currentStudent.name} • ${subject.teacher} • ${subject.term}`}
+        subtitle={`${snapshot.account.fullName} • ${subject.teacher} • ${subject.term}`}
       />
       <UnderlineTabs
         tabs={tabItems}
@@ -280,7 +298,7 @@ export default function StudentSubjectPage() {
             <div className={styles.attendanceCopy}>
               <h2 className={styles.attendanceHeading}>Overall Attendance</h2>
               <p className={styles.rowMeta}>
-                {attendedSessions} of 18 sessions attended
+                {attendedSessions} of {totalSessions} sessions attended
               </p>
             </div>
             <span className={styles.attendancePercent}>{attendancePercent}%</span>

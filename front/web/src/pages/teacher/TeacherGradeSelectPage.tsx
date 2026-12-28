@@ -7,11 +7,12 @@ import {
   PenLine,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { TeacherAssessment } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
 import {
-  getSubject,
-  teacherAssessments,
-  type TeacherAssessment,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Button,
   Card,
@@ -32,24 +33,69 @@ const kindIcons: Record<TeacherAssessment["kind"], LucideIcon> = {
 export default function TeacherGradeSelectPage() {
   const navigate = useNavigate();
   const params = useParams<{ subjectId: string }>();
-  const subject = getSubject(params.subjectId ?? "math-a");
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const subject = snapshot.subjects.find(
+    (item) => item.id === params.subjectId,
+  );
   const [name, setName] = useState("");
   const [maxPoints, setMaxPoints] = useState("100");
   const [notice, setNotice] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  const assessments = teacherAssessments.filter(
-    (item) => item.subjectId === subject.id,
+  const assessments = snapshot.teacherAssessments.filter(
+    (item) => item.subjectId === subject?.id,
   );
 
-  const createAndGrade = () => {
+  if (!subject) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/teacher/subjects"
+          title="Subject unavailable"
+          subtitle="This subject instance was not found for your account."
+        />
+        <EmptyState
+          icon={ClipboardList}
+          title="Subject not found"
+          message="Choose a subject from your teaching schedule."
+        />
+      </div>
+    );
+  }
+
+  const createAndGrade = async () => {
+    if (!activeAccount) return;
     if (!name.trim()) {
       setNotice("Enter an assessment name to continue.");
       return;
     }
+    setCreating(true);
     setNotice(null);
-    navigate(
-      `/teacher/grade-entry/${subject.id}/custom?name=${encodeURIComponent(name.trim())}&max=${encodeURIComponent(maxPoints || "100")}`,
-    );
+    try {
+      const maxScore = Math.max(1, Math.round(Number(maxPoints) || 100));
+      const created = await request<{ assessment: { id: string } }>(
+        activeAccount.user.id,
+        `/instances/${subject.id}/assessments`,
+        {
+          method: "POST",
+          body: { type: "quiz", title: name.trim(), maxScore },
+        },
+      );
+      await reload();
+      setName("");
+      setMaxPoints("100");
+      navigate(`/teacher/grade-entry/${subject.id}/${created.assessment.id}`);
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not create the assessment.",
+      );
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -82,7 +128,13 @@ export default function TeacherGradeSelectPage() {
             onChange={setMaxPoints}
             placeholder="100"
           />
-          <Button label="Create & Grade" size="lg" fullWidth onClick={createAndGrade} />
+          <Button
+            label={creating ? "Creating…" : "Create & Grade"}
+            size="lg"
+            fullWidth
+            disabled={creating}
+            onClick={() => void createAndGrade()}
+          />
         </Card>
 
         <div className={styles.existingColumn}>

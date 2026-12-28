@@ -3,11 +3,6 @@ import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  getAssignmentDetail,
-  getRosterStudent,
-  getSubmissions,
-} from "@tuition/shared";
-import {
   Button,
   Card,
   DetailHeader,
@@ -16,6 +11,8 @@ import {
   Screen,
   SectionHeading,
 } from "../../../../../../components/ui";
+import { DueCountdown } from "../../../../../../components/DueCountdown";
+import { useWorkspaceSnapshot } from "../../../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../../../lib/navigation";
 import {
   colors,
@@ -56,25 +53,51 @@ const calculusPreview = [
 ];
 
 export default function TeacherSubmissionDetailScreen() {
+  const snapshot = useWorkspaceSnapshot();
   const params = useLocalSearchParams<{
     subjectId: string;
     assignmentId: string;
     studentId: string;
   }>();
+  const subjectId = String(params.subjectId);
   const assignmentId = String(params.assignmentId);
   const studentId = String(params.studentId);
-  const detail = getAssignmentDetail(assignmentId);
-  const student = getRosterStudent(studentId);
-  const entry = getSubmissions(assignmentId).find(
+  const subject = snapshot.subjects.find((item) => item.id === subjectId);
+  const detail = snapshot.assignmentDetails[assignmentId];
+  const roster = subject
+    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    : [];
+  const student = roster.find((item) => item.id === studentId);
+  const entry = (snapshot.submissionRoster[assignmentId] ?? []).find(
     (item) => item.studentId === studentId,
   );
   const goBack = useGoBack(
-    `/teacher/submissions/${String(params.subjectId)}/${assignmentId}`,
+    `/teacher/submissions/${subjectId}/${assignmentId}`,
   );
   const [notice, setNotice] = useState<string | null>(null);
 
+  if (!subject || !detail || !student) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Submission unavailable"
+          subtitle="This submission could not be found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="document-text-outline"
+          title="Submission not found"
+          message="Return to the assignment and choose another student."
+        />
+      </Screen>
+    );
+  }
+
   const hasSubmission = Boolean(entry?.submitted && entry.fileName);
-  const preview = assignmentId === "worksheet-4" ? calculusPreview : algebraPreview;
+  const isCalculus =
+    /calc|integ|series|derivative/i.test(detail.title) ||
+    /calc|integ/i.test(subject.name);
+  const preview = isCalculus ? calculusPreview : algebraPreview;
   const submittedMeta = entry?.submittedLabel
     .replace(/^Submitted\s*/, "")
     .replace(" • ", ", ");
@@ -86,6 +109,10 @@ export default function TeacherSubmissionDetailScreen() {
         subtitle={`${detail.title}${submittedMeta ? ` • ${submittedMeta}` : ""}`}
         onBack={goBack}
       />
+
+      <DueCountdown dueAt={detail.dueAt} />
+
+      {notice ? <Notice text={notice} /> : null}
 
       {hasSubmission && entry ? (
         <>
@@ -109,7 +136,9 @@ export default function TeacherSubmissionDetailScreen() {
               variant="secondary"
               size="sm"
               onPress={() =>
-                setNotice(`Downloading ${entry.fileName}...`)
+                setNotice(
+                  `Downloading ${entry.fileName} (${entry.fileSize})...`,
+                )
               }
               style={styles.downloadButton}
             />
@@ -120,9 +149,7 @@ export default function TeacherSubmissionDetailScreen() {
             meta={`Page 1 of ${entry.filePages ?? 1}`}
           />
           <Card style={styles.previewCard}>
-            <Text style={styles.previewTitle}>
-              {detail.title} — Linear & Quadratic Equations
-            </Text>
+            <Text style={styles.previewTitle}>{detail.title}</Text>
             <Text style={styles.previewStudent}>
               Student: {student.name} (#{student.directoryId})
             </Text>
@@ -143,8 +170,6 @@ export default function TeacherSubmissionDetailScreen() {
           message={`${student.name} has not uploaded a file for ${detail.title}.`}
         />
       )}
-
-      {notice ? <Notice text={notice} /> : null}
     </Screen>
   );
 }

@@ -3,16 +3,12 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  currentStudent,
-  getSubject,
-  studentHomeActivities,
-} from "@tuition/shared";
-import {
   Avatar,
   Badge,
   BrandHeader,
   Button,
   Card,
+  EmptyState,
   FilterChips,
   Notice,
   PressableCard,
@@ -21,6 +17,7 @@ import {
   SubjectIconTile,
   subjectIconMap,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import {
   colors,
   radius,
@@ -38,11 +35,28 @@ const activityIcons = {
 
 export default function StudentHomeScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const [filter, setFilter] = useState("All");
   const [notification, setNotification] = useState<string | null>(null);
-  const math = getSubject("math-a");
+  const student = snapshot.student;
 
-  const activities = studentHomeActivities.filter((activity) => {
+  if (!student) {
+    return (
+      <Screen>
+        <BrandHeader right="bell" />
+        <EmptyState
+          icon="person-outline"
+          title="Student profile unavailable"
+          message="Your student profile could not be loaded for this account."
+        />
+      </Screen>
+    );
+  }
+
+  const continueSubject =
+    snapshot.subjects.find((subject) => subject.status === "open") ??
+    snapshot.subjects[0];
+  const activities = snapshot.studentHomeActivities.filter((activity) => {
     if (filter === "All") return true;
     if (filter === "Materials") return activity.category === "materials";
     return activity.category === "deadlines";
@@ -54,32 +68,41 @@ export default function StudentHomeScreen() {
         right="bell"
         onRightPress={() =>
           setNotification(
-            notification ? null : "You have 2 unread updates from your teachers.",
+            notification
+              ? null
+              : `You have ${snapshot.studentHomeActivities.length} recent updates from your teachers.`,
           )
         }
       />
       <Card style={styles.heroCard}>
-        <Text style={styles.heroText}>Hello, {currentStudent.firstName}!</Text>
+        <Text style={styles.heroText}>Hello, {student.firstName}!</Text>
         <Text style={styles.heroSubtext}>It&apos;s good to see you again.</Text>
       </Card>
 
       {notification ? <Notice text={notification} tone="neutral" /> : null}
 
-      <PressableCard
-        onPress={() => router.push("/student/subject/math-a")}
-        style={styles.continueCard}
-      >
-        <SubjectIconTile icon={math.icon} color={math.color} />
-        <View style={styles.continueCopy}>
-          <Text style={styles.continueTitle}>{math.displayName}</Text>
-          <Text style={styles.continueMeta}>by {math.teacher}</Text>
-        </View>
-        <Button
-          label="Continue"
-          size="sm"
-          onPress={() => router.push("/student/subject/math-a")}
-        />
-      </PressableCard>
+      {continueSubject ? (
+        <PressableCard
+          onPress={() => router.push(`/student/subject/${continueSubject.id}`)}
+          style={styles.continueCard}
+        >
+          <SubjectIconTile
+            icon={continueSubject.icon}
+            color={continueSubject.color}
+          />
+          <View style={styles.continueCopy}>
+            <Text style={styles.continueTitle}>
+              {continueSubject.displayName}
+            </Text>
+            <Text style={styles.continueMeta}>by {continueSubject.teacher}</Text>
+          </View>
+          <Button
+            label="Continue"
+            size="sm"
+            onPress={() => router.push(`/student/subject/${continueSubject.id}`)}
+          />
+        </PressableCard>
+      ) : null}
 
       <SectionHeading title="Recent Activity" />
       <FilterChips
@@ -90,18 +113,25 @@ export default function StudentHomeScreen() {
 
       <View style={styles.list}>
         {activities.map((activity) => {
+          const subject = snapshot.subjects.find(
+            (item) => item.id === activity.subjectId,
+          );
+          if (!subject) return null;
           const tone = subjectTones[activity.tone];
-          const subject = getSubject(activity.subjectId);
           const targetTab =
             activity.category === "deadlines" ? "assignments" : "notes";
+          const locked = subject.status !== "open";
           return (
             <PressableCard
               key={activity.id}
               style={styles.activityCard}
-              onPress={() =>
-                router.push(
-                  `/student/subject/${activity.subjectId}?tab=${targetTab}`,
-                )
+              onPress={
+                locked
+                  ? undefined
+                  : () =>
+                      router.push(
+                        `/student/subject/${activity.subjectId}?tab=${targetTab}`,
+                      )
               }
             >
               <View
@@ -124,9 +154,11 @@ export default function StudentHomeScreen() {
                 ) : null}
               </View>
               <Button
-                label="Open"
+                label={locked ? "Locked" : "Open"}
                 size="sm"
+                disabled={locked}
                 onPress={() =>
+                  !locked &&
                   router.push(
                     `/student/subject/${activity.subjectId}?tab=${targetTab}`,
                   )
@@ -138,18 +170,18 @@ export default function StudentHomeScreen() {
       </View>
 
       <Card style={styles.profileStrip}>
-        <Avatar initials={currentStudent.initials} size={38} variant="dark" />
+        <Avatar initials={student.initials} size={38} variant="dark" />
         <View style={styles.profileCopy}>
           <Text style={styles.profileTitle}>
-            {currentStudent.name} · {currentStudent.form}
+            {student.name} · {student.form}
           </Text>
           <Text style={styles.profileMeta}>
             <Ionicons
-              name={subjectIconMap[math.icon]}
+              name={subjectIconMap[continueSubject?.icon ?? "book"]}
               size={11}
               color={colors.muted}
             />{" "}
-            {currentStudent.directoryId} · {currentStudent.email}
+            {student.directoryId} · {student.email}
           </Text>
         </View>
       </Card>

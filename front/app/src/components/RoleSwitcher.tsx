@@ -1,6 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { type ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   StyleSheet,
@@ -8,48 +9,34 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useDemoRole, type MobileDemoRole } from "../context/DemoRoleContext";
+import type { AccountRole } from "@tuition/shared";
+import { useAuth } from "../context/AuthContext";
+import { roleHome, roleLabels } from "../lib/role";
 import { colors, radius, spacing } from "../theme";
 
 export type IconName = ComponentProps<typeof Ionicons>["name"];
 
-const roleOptions: Array<{
-  value: MobileDemoRole;
-  label: string;
-  description: string;
-  icon: IconName;
-}> = [
-  {
-    value: "student",
-    label: "Student",
-    description: "Alex Rivera · My grades, subjects & assignments",
-    icon: "school-outline",
-  },
-  {
-    value: "teacher",
-    label: "Teacher",
-    description: "Dr. Elena Vance · Classes, grading & attendance",
-    icon: "people-outline",
-  },
-];
+const roleIcons: Record<AccountRole, IconName> = {
+  student: "school-outline",
+  teacher: "people-outline",
+  admin: "shield-checkmark-outline",
+};
 
 export function RolePill({
   role,
   onChange,
 }: {
-  role: MobileDemoRole;
+  role: AccountRole;
   onChange: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Switch demo role"
+      accessibilityLabel="Switch account"
       onPress={onChange}
       style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
     >
-      <Text style={styles.pillText}>
-        {role === "student" ? "Student" : "Teacher"}
-      </Text>
+      <Text style={styles.pillText}>{roleLabels[role]}</Text>
       <Ionicons name="chevron-down" size={13} color={colors.muted} />
     </Pressable>
   );
@@ -62,13 +49,42 @@ export function RoleSwitcherModal({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { role, setRole } = useDemoRole();
+  const { accounts, activeAccount, switchAccount, logout } = useAuth();
   const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
 
-  const selectRole = (next: MobileDemoRole) => {
-    setRole(next);
+  const selectAccount = (userId: string) => {
+    if (userId === activeAccount?.user.id) {
+      onClose();
+      return;
+    }
+    const target = accounts.find((account) => account.user.id === userId);
+    if (!target) return;
+    switchAccount(userId);
     onClose();
-    router.replace(next === "student" ? "/student/home" : "/teacher/home");
+    router.replace(roleHome[target.user.role]);
+  };
+
+  const addAccount = () => {
+    onClose();
+    router.push("/login?add=1");
+  };
+
+  const signOut = async () => {
+    if (!activeAccount || signingOut) return;
+    setSigningOut(true);
+    const currentId = activeAccount.user.id;
+    const remaining = accounts.filter(
+      (account) => account.user.id !== currentId,
+    );
+    try {
+      await logout(currentId);
+      onClose();
+      const next = remaining[0];
+      router.replace(next ? roleHome[next.user.role] : "/login");
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   return (
@@ -81,51 +97,62 @@ export function RoleSwitcherModal({
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={() => undefined}>
           <View style={styles.sheetHeader}>
-            <View>
-              <Text style={styles.sheetTitle}>Demo role</Text>
+            <View style={styles.headerCopy}>
+              <Text style={styles.sheetTitle}>Accounts</Text>
               <Text style={styles.sheetSubtitle}>
-                Preview the Klas workspace as each user.
+                Switch between signed-in Klas accounts.
               </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close role switcher"
+              accessibilityLabel="Close account switcher"
               onPress={onClose}
               style={styles.closeButton}
             >
               <Ionicons name="close" size={20} color={colors.text} />
             </Pressable>
           </View>
-          <View style={styles.roleList}>
-            {roleOptions.map((option) => {
-              const active = option.value === role;
+
+          <View style={styles.accountList}>
+            {accounts.map((account) => {
+              const active = account.user.id === activeAccount?.user.id;
+              const role = account.user.role;
               return (
                 <Pressable
-                  key={option.value}
+                  key={account.user.id}
                   accessibilityRole="button"
-                  onPress={() => selectRole(option.value)}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => selectAccount(account.user.id)}
                   style={({ pressed }) => [
-                    styles.roleOption,
-                    active && styles.roleOptionActive,
+                    styles.accountOption,
+                    active && styles.accountOptionActive,
                     pressed && styles.pressed,
                   ]}
                 >
                   <View
                     style={[
-                      styles.roleIcon,
-                      active && styles.roleIconActive,
+                      styles.accountAvatar,
+                      active && styles.accountAvatarActive,
                     ]}
                   >
-                    <Ionicons
-                      name={option.icon}
-                      size={20}
-                      color={active ? colors.white : colors.text}
-                    />
+                    {active ? (
+                      <Text style={styles.accountAvatarText}>
+                        {account.initials}
+                      </Text>
+                    ) : (
+                      <Ionicons
+                        name={roleIcons[role]}
+                        size={19}
+                        color={colors.text}
+                      />
+                    )}
                   </View>
-                  <View style={styles.roleCopy}>
-                    <Text style={styles.roleLabel}>{option.label}</Text>
-                    <Text style={styles.roleDescription}>
-                      {option.description}
+                  <View style={styles.accountCopy}>
+                    <Text style={styles.accountName} numberOfLines={1}>
+                      {account.user.fullName}
+                    </Text>
+                    <Text style={styles.accountMeta} numberOfLines={1}>
+                      {roleLabels[role]} • {account.user.email}
                     </Text>
                   </View>
                   {active ? (
@@ -144,6 +171,43 @@ export function RoleSwitcherModal({
                 </Pressable>
               );
             })}
+          </View>
+
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={addAccount}
+              style={({ pressed }) => [
+                styles.actionButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="add-circle-outline" size={18} color={colors.text} />
+              <Text style={styles.actionText}>Add another account</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={signingOut}
+              onPress={() => void signOut()}
+              style={({ pressed }) => [
+                styles.actionButton,
+                styles.signOutButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              {signingOut ? (
+                <ActivityIndicator size="small" color={colors.danger} />
+              ) : (
+                <Ionicons
+                  name="log-out-outline"
+                  size={18}
+                  color={colors.danger}
+                />
+              )}
+              <Text style={[styles.actionText, styles.signOutText]}>
+                Sign out of this account
+              </Text>
+            </Pressable>
           </View>
         </Pressable>
       </Pressable>
@@ -187,6 +251,9 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: spacing.md,
   },
+  headerCopy: {
+    flex: 1,
+  },
   sheetTitle: {
     fontSize: 22,
     lineHeight: 27,
@@ -209,10 +276,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  roleList: {
+  accountList: {
     gap: spacing.sm,
   },
-  roleOption: {
+  accountOption: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -221,11 +288,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.md,
   },
-  roleOptionActive: {
+  accountOptionActive: {
     borderColor: colors.ink,
     backgroundColor: colors.surface,
   },
-  roleIcon: {
+  accountAvatar: {
     width: 42,
     height: 42,
     borderRadius: 14,
@@ -233,22 +300,50 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  roleIconActive: {
+  accountAvatarActive: {
     backgroundColor: colors.ink,
   },
-  roleCopy: {
+  accountAvatarText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  accountCopy: {
     flex: 1,
     gap: 2,
   },
-  roleLabel: {
-    fontSize: 16,
+  accountName: {
+    fontSize: 15,
     fontWeight: "700",
     color: colors.text,
   },
-  roleDescription: {
+  accountMeta: {
     fontSize: 12,
     lineHeight: 17,
     fontWeight: "500",
     color: colors.muted,
+  },
+  actions: {
+    gap: spacing.xs,
+  },
+  actionButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  signOutButton: {
+    backgroundColor: colors.dangerSoft,
+  },
+  actionText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: colors.text,
+  },
+  signOutText: {
+    color: colors.danger,
   },
 });

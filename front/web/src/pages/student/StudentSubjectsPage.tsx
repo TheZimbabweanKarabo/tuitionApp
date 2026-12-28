@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Inbox, Lock } from "lucide-react";
-import { currentStudent, getSubject } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Button,
   Card,
@@ -14,9 +14,10 @@ import styles from "./StudentSubjectsPage.module.css";
 
 export default function StudentSubjectsPage() {
   const navigate = useNavigate();
+  const snapshot = useWorkspaceSnapshot();
   const [query, setQuery] = useState("");
 
-  const subjects = currentStudent.subjectIds.map(getSubject);
+  const subjects = snapshot.subjects;
   const filtered = subjects.filter((subject) =>
     `${subject.displayName} ${subject.teacher} ${subject.term}`
       .toLowerCase()
@@ -27,7 +28,9 @@ export default function StudentSubjectsPage() {
     <div className={styles.page}>
       <PageHeader
         title="All Subjects"
-        subtitle={`${subjects.length} enrolled subject instances for Fall 2026`}
+        subtitle={`${subjects.length} enrolled subject ${
+          subjects.length === 1 ? "instance" : "instances"
+        }`}
       />
 
       <SearchField

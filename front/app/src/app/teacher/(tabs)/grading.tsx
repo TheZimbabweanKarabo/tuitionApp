@@ -3,11 +3,6 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
-  getSubject,
-  teacherAssessments,
-  teacherAssignedSubjectIds,
-} from "@tuition/shared";
-import {
   Badge,
   BrandHeader,
   Button,
@@ -19,26 +14,44 @@ import {
   SubjectIconTile,
   SubjectSelector,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import { colors, spacing, typography } from "../../../theme";
 
-const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
-  const subject = getSubject(subjectId);
-  return {
+export default function TeacherGradingScreen() {
+  const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
+  const [selectedSubjectId, setSelectedSubjectId] = useState(
+    snapshot.subjects[0]?.id ?? "",
+  );
+  const selectedSubject =
+    snapshot.subjects.find((subject) => subject.id === selectedSubjectId) ??
+    snapshot.subjects[0];
+  const subjectOptions = snapshot.subjects.map((subject) => ({
     id: subject.id,
     label: subject.displayName,
     icon: subject.icon,
     color: subject.color,
-  };
-});
+  }));
 
-export default function TeacherGradingScreen() {
-  const router = useRouter();
-  const [selectedSubjectId, setSelectedSubjectId] = useState(
-    teacherAssignedSubjectIds[0] ?? "math-a",
-  );
-  const selectedSubject = getSubject(selectedSubjectId);
-  const assessments = teacherAssessments.filter(
-    (assessment) => assessment.subjectId === selectedSubjectId,
+  if (!selectedSubject) {
+    return (
+      <Screen>
+        <BrandHeader right="avatar" />
+        <PageTitle
+          title="Grading"
+          subtitle="Review scores and grade submissions across your subjects"
+        />
+        <EmptyState
+          icon="clipboard-outline"
+          title="No subjects yet"
+          message="You have not been assigned any subject instances."
+        />
+      </Screen>
+    );
+  }
+
+  const assessments = snapshot.teacherAssessments.filter(
+    (assessment) => assessment.subjectId === selectedSubject.id,
   );
   const ungradedCount = assessments.reduce(
     (total, assessment) =>
@@ -55,7 +68,7 @@ export default function TeacherGradingScreen() {
       />
       <SubjectSelector
         options={subjectOptions}
-        value={selectedSubjectId}
+        value={selectedSubject.id}
         onChange={setSelectedSubjectId}
       />
       <Card style={styles.summaryCard}>

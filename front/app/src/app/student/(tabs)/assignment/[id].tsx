@@ -2,16 +2,21 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { getAssignment, getAssignmentDetail } from "@tuition/shared";
 import {
   Badge,
   Button,
   Card,
   DetailHeader,
+  EmptyState,
   Notice,
   Screen,
-  SectionHeading,
 } from "../../../../components/ui";
+import { DueCountdown } from "../../../../components/DueCountdown";
+import { useAuth } from "../../../../context/AuthContext";
+import {
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import {
   colors,
@@ -23,31 +28,129 @@ import {
 
 export default function StudentAssignmentScreen() {
   const params = useLocalSearchParams<{ id: string }>();
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
   const assignmentId = String(params.id);
-  const detail = getAssignmentDetail(assignmentId);
-  const assignment = getAssignment(assignmentId);
+  const detail = snapshot.assignmentDetails[assignmentId];
+  const assignment = snapshot.allAssignments.find(
+    (item) => item.id === assignmentId,
+  );
+  const subject = detail
+    ? snapshot.subjects.find((item) => item.id === detail.subjectId)
+    : undefined;
+  const existingSubmission = (
+    snapshot.submissionRoster[assignmentId] ?? []
+  ).find((entry) => entry.studentId === snapshot.account.id);
+  const initiallySubmitted = assignment?.status === "submitted";
   const goBack = useGoBack("/student/agenda");
 
   const [selectedFile, setSelectedFile] = useState<string | null>(
-    assignment?.status === "submitted" ? detail.attachmentName : null,
+    initiallySubmitted ? (existingSubmission?.fileName ?? null) : null,
   );
-  const [submitted, setSubmitted] = useState(assignment?.status === "submitted");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(initiallySubmitted);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "success" | "neutral";
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const statusTone =
-    assignment?.status === "submitted"
-      ? "success"
-      : assignment?.status === "past-due"
-        ? "danger"
-        : "warning";
+  if (!detail || !subject || !activeAccount) {
+    return (
+      <Screen>
+        <DetailHeader
+          title="Assignment unavailable"
+          subtitle="This assignment could not be found for your account."
+          onBack={goBack}
+        />
+        <EmptyState
+          icon="document-text-outline"
+          title="Assignment not found"
+          message="It may have been removed or is not available for your account."
+        />
+      </Screen>
+    );
+  }
 
-  const submit = () => {
-    if (!selectedFile) {
-      setNotice("Browse for a PDF solution before submitting.");
+  const locked = subject.status === "locked";
+  const defaultFileName = `${detail.title.replace(/\s+/g, "_")}_${snapshot.account.fullName.replace(/\s+/g, "_")}.pdf`;
+  const statusLabel = submitted ? "Submitted" : detail.statusLabel || "Pending";
+  const statusTone = submitted
+    ? "success"
+    : assignment?.status === "past-due"
+      ? "danger"
+      : "warning";
+
+  const browseFile = () => {
+    if (locked) {
+      setNotice({
+        text: "This subject is locked. File uploads are disabled.",
+        tone: "neutral",
+      });
       return;
     }
-    setSubmitted(true);
-    setNotice("Assignment submitted successfully.");
+    setSelectedFile(selectedFile ?? defaultFileName);
+    setNotice(null);
+  };
+
+  const submit = async () => {
+    if (locked) {
+      setNotice({
+        text: "This subject is locked. Submissions are disabled.",
+        tone: "neutral",
+      });
+      return;
+    }
+    if (!selectedFile) {
+      setNotice({
+        text: "Browse a PDF solution before submitting.",
+        tone: "neutral",
+      });
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const registered = await request<{ file: { id: string } }>(
+        activeAccount.user.id,
+        "/files",
+        {
+          method: "POST",
+          body: {
+            objectPath: `submissions/${activeAccount.user.id}/${Date.now()}-${selectedFile.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
+            originalName: selectedFile,
+            mimeType: selectedFile.toLowerCase().endsWith(".pdf")
+              ? "application/pdf"
+              : "application/octet-stream",
+            sizeBytes: 1024 * 1024,
+            purpose: "submission",
+          },
+        },
+      );
+      await request(activeAccount.user.id, `/assignments/${assignmentId}/submit`, {
+        method: "POST",
+        body: { fileId: registered.file.id },
+      });
+      setSubmitted(true);
+      setNotice({
+        text: submitted
+          ? `Submission updated for "${detail.title}".`
+          : `"${detail.title}" submitted successfully.`,
+        tone: "success",
+      });
+      await reload();
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not submit the assignment.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -56,8 +159,17 @@ export default function StudentAssignmentScreen() {
         title={detail.title}
         subtitle={`${detail.subjectLine} • ${detail.dueLine}`}
         onBack={goBack}
-        right={<Badge label={submitted ? "Submitted" : detail.statusLabel} tone={statusTone} />}
+        right={<Badge label={statusLabel} tone={statusTone} />}
       />
+
+      <DueCountdown dueAt={detail.dueAt} />
+
+      {locked ? (
+        <Notice
+          text="Student access is paused while your teacher updates this subject. Downloads and submissions are disabled."
+          tone="neutral"
+        />
+      ) : null}
 
       <Card style={styles.instructionsCard}>
         <Text style={styles.cardHeading}>Instructions</Text>
@@ -83,7 +195,13 @@ export default function StudentAssignmentScreen() {
             size="sm"
             variant="secondary"
             icon="download-outline"
-            onPress={() => setNotice("Attachment download started.")}
+            disabled={locked}
+            onPress={() =>
+              setNotice({
+                text: `Downloading ${detail.attachmentName} (${detail.attachmentSize})...`,
+                tone: "success",
+              })
+            }
           />
         </Card>
       </Card>
@@ -91,9 +209,7 @@ export default function StudentAssignmentScreen() {
       <Card style={styles.submissionCard}>
         <Text style={styles.cardHeading}>Your Submission</Text>
         <Pressable
-          onPress={() =>
-            setSelectedFile(`${detail.title.replace(/\s+/g, "_")}_solution.pdf`)
-          }
+          onPress={browseFile}
           style={({ pressed }) => [styles.dropzone, pressed && styles.pressed]}
         >
           <View style={styles.uploadCircle}>
@@ -120,23 +236,25 @@ export default function StudentAssignmentScreen() {
             label={selectedFile ? "Replace File" : "Browse File"}
             size="sm"
             variant="ghost"
-            onPress={() =>
-              setSelectedFile(
-                `${detail.title.replace(/\s+/g, "_")}_solution.pdf`,
-              )
-            }
+            onPress={browseFile}
           />
         </Pressable>
         <Button
-          label={submitted ? "Submitted" : "Submit Assignment"}
+          label={
+            saving
+              ? "Submitting…"
+              : submitted
+                ? "Update Submission"
+                : "Submit Assignment"
+          }
           size="lg"
-          disabled={submitted}
-          onPress={submit}
+          disabled={locked || saving}
+          onPress={() => void submit()}
           style={styles.submitButton}
         />
       </Card>
 
-      {notice ? <Notice text={notice} /> : null}
+      {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
     </Screen>
   );
 }

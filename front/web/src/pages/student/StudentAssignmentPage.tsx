@@ -1,18 +1,18 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
+import { DueCountdown } from "../../components/DueCountdown";
+import { useAuth } from "../../context/AuthContext";
 import {
-  currentStudent,
-  getAssignment,
-  getAssignmentDetail,
-  getSubject,
-  getSubmissions,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
   Card,
   FileDropzone,
+  EmptyState,
   Notice,
   PageHeader,
 } from "../../components/ui";
@@ -24,34 +24,59 @@ export default function StudentAssignmentPage() {
     subjectId: string;
     assignmentId: string;
   }>();
-  const assignmentId = params.assignmentId ?? "worksheet-4";
-  const detail = getAssignmentDetail(assignmentId);
-  const assignment = getAssignment(assignmentId);
-  const subject = getSubject(detail.subjectId);
-  const locked = subject.status === "locked";
-  const tone = subjectTones[subject.color];
-
-  const initiallySubmitted = assignment?.status === "submitted";
-  const existingSubmission = getSubmissions(assignmentId).find(
-    (entry) => entry.studentId === currentStudent.id,
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const assignmentId = params.assignmentId ?? "";
+  const detail = snapshot.assignmentDetails[assignmentId];
+  const assignment = snapshot.allAssignments.find(
+    (item) => item.id === assignmentId,
   );
-  const defaultFileName = `${detail.title.replace(/\s+/g, "_")}_${currentStudent.name.replace(/\s+/g, "_")}.pdf`;
+  const subject = detail
+    ? snapshot.subjects.find((item) => item.id === detail.subjectId)
+    : undefined;
+  const existingSubmission = (snapshot.submissionRoster[assignmentId] ?? []).find(
+    (entry) => entry.studentId === snapshot.account.id,
+  );
+  const initiallySubmitted = assignment?.status === "submitted";
 
   const [submitted, setSubmitted] = useState(initiallySubmitted);
   const [selectedFile, setSelectedFile] = useState<string | null>(
-    initiallySubmitted ? (existingSubmission?.fileName ?? defaultFileName) : null,
+    initiallySubmitted ? (existingSubmission?.fileName ?? null) : null,
   );
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
   } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  if (!detail || !subject || !activeAccount) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          backTo="/student/agenda"
+          title="Assignment unavailable"
+          subtitle="This assignment could not be found."
+        />
+        <EmptyState
+          icon={FileText}
+          title="Assignment not found"
+          message="It may have been removed or is not available for your account."
+        />
+      </div>
+    );
+  }
+
+  const locked = subject.status === "locked";
+  const tone = subjectTones[subject.color];
+  const defaultFileName = `${detail.title.replace(/\s+/g, "_")}_${snapshot.account.fullName.replace(/\s+/g, "_")}.pdf`;
 
   const statusLabel =
     assignment?.status === "submitted"
       ? "Submitted"
       : assignment?.status === "past-due"
         ? "Past Due"
-        : (detail.statusLabel || "Pending");
+        : detail.statusLabel || "Pending";
   const statusTone =
     assignment?.status === "submitted"
       ? "success"
@@ -67,11 +92,11 @@ export default function StudentAssignmentPage() {
       });
       return;
     }
-    setSelectedFile(defaultFileName);
+    setSelectedFile(selectedFile ?? defaultFileName);
     setNotice(null);
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (locked) {
       setNotice({
         text: "This subject is locked. Submissions are disabled.",
@@ -86,18 +111,48 @@ export default function StudentAssignmentPage() {
       });
       return;
     }
-    if (submitted) {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const registered = await request<{ file: { id: string } }>(
+        activeAccount.user.id,
+        "/files",
+        {
+          method: "POST",
+          body: {
+            objectPath: `submissions/${activeAccount.user.id}/${Date.now()}-${selectedFile.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
+            originalName: selectedFile,
+            mimeType: selectedFile.toLowerCase().endsWith(".pdf")
+              ? "application/pdf"
+              : "application/octet-stream",
+            sizeBytes: 1024 * 1024,
+            purpose: "submission",
+          },
+        },
+      );
+      await request(activeAccount.user.id, `/assignments/${assignmentId}/submit`, {
+        method: "POST",
+        body: { fileId: registered.file.id },
+      });
+      setSubmitted(true);
       setNotice({
-        text: `Submission updated for "${detail.title}".`,
+        text: submitted
+          ? `Submission updated for "${detail.title}".`
+          : `"${detail.title}" submitted successfully.`,
         tone: "success",
       });
-      return;
+      await reload();
+    } catch (error) {
+      setNotice({
+        text:
+          error instanceof Error
+            ? error.message
+            : "Could not submit the assignment.",
+        tone: "neutral",
+      });
+    } finally {
+      setSaving(false);
     }
-    setSubmitted(true);
-    setNotice({
-      text: `"${detail.title}" submitted successfully.`,
-      tone: "success",
-    });
   };
 
   return (
@@ -108,6 +163,8 @@ export default function StudentAssignmentPage() {
         titleAccessory={<Badge label={statusLabel} tone={statusTone} />}
         subtitle={`${detail.subjectLine} • ${detail.dueLine}`}
       />
+
+      <DueCountdown dueAt={detail.dueAt} />
 
       {locked ? (
         <Notice tone="neutral">
@@ -163,11 +220,17 @@ export default function StudentAssignmentPage() {
             onBrowse={browseFile}
           />
           <Button
-            label={submitted ? "Update Submission" : "Submit Assignment"}
+            label={
+              saving
+                ? "Submitting…"
+                : submitted
+                  ? "Update Submission"
+                  : "Submit Assignment"
+            }
             size="lg"
             fullWidth
-            disabled={locked}
-            onClick={submit}
+            disabled={locked || saving}
+            onClick={() => void submit()}
           />
           {submitted ? (
             <p className={styles.submissionNote}>

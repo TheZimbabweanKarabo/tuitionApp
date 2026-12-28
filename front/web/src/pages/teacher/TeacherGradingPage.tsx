@@ -2,12 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CircleHelp, ClipboardCheck, FileText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import {
-  getSubject,
-  teacherAssessments,
-  teacherAssignedSubjectIds,
-  type TeacherAssessment,
-} from "@tuition/shared";
+import type { TeacherAssessment } from "@tuition/shared";
+import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Badge,
   Button,
@@ -26,24 +22,41 @@ const kindIcons: Record<TeacherAssessment["kind"], LucideIcon> = {
   assignment: FileText,
 };
 
-const subjectOptions = teacherAssignedSubjectIds.map((subjectId) => {
-  const subject = getSubject(subjectId);
-  return {
+export default function TeacherGradingPage() {
+  const navigate = useNavigate();
+  const snapshot = useWorkspaceSnapshot();
+  const subjects = snapshot.subjects;
+  const [selectedSubjectId, setSelectedSubjectId] = useState(
+    () => subjects[0]?.id ?? "",
+  );
+  const selectedSubject =
+    subjects.find((subject) => subject.id === selectedSubjectId) ??
+    subjects[0];
+
+  if (!selectedSubject) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          title="Grading"
+          subtitle="Review assessments and enter scores across your active subjects."
+        />
+        <EmptyState
+          icon={ClipboardCheck}
+          title="No subjects assigned"
+          message="You have not been assigned to any subject instances yet."
+        />
+      </div>
+    );
+  }
+
+  const subjectOptions = subjects.map((subject) => ({
     id: subject.id,
     label: subject.displayName,
     icon: subject.icon,
     color: subject.color,
-  };
-});
-
-export default function TeacherGradingPage() {
-  const navigate = useNavigate();
-  const [selectedSubjectId, setSelectedSubjectId] = useState(
-    teacherAssignedSubjectIds[0] ?? "math-a",
-  );
-  const selectedSubject = getSubject(selectedSubjectId);
-  const assessments = teacherAssessments.filter(
-    (assessment) => assessment.subjectId === selectedSubjectId,
+  }));
+  const assessments = snapshot.teacherAssessments.filter(
+    (assessment) => assessment.subjectId === selectedSubject.id,
   );
 
   return (
@@ -54,7 +67,7 @@ export default function TeacherGradingPage() {
         tools={
           <SubjectSelect
             options={subjectOptions}
-            value={selectedSubjectId}
+            value={selectedSubject.id}
             onChange={setSelectedSubjectId}
           />
         }

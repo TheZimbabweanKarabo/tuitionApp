@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Tabs } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import type { IconName } from "../../../components/RoleSwitcher";
+import { WorkspaceGate } from "../../../components/WorkspaceGate";
 import { colors } from "../../../theme";
 
 export const unstable_settings = {
@@ -28,7 +29,8 @@ function TabIcon({
 
 export default function StudentTabsLayout() {
   return (
-    <Tabs
+    <WorkspaceGate role="student">
+      <Tabs
       screenOptions={{
         headerShown: false,
         tabBarShowLabel: false,
@@ -87,7 +89,8 @@ export default function StudentTabsLayout() {
       />
       <Tabs.Screen name="subject/[id]" options={{ href: null }} />
       <Tabs.Screen name="assignment/[id]" options={{ href: null }} />
-    </Tabs>
+      </Tabs>
+    </WorkspaceGate>
   );
 }
 

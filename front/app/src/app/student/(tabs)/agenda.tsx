@@ -1,13 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  currentStudent,
-  getAssignments,
-  getSubject,
-  type AssignmentItem,
-} from "@tuition/shared";
+import { StyleSheet, Text, View } from "react-native";
+import type { AssignmentItem } from "@tuition/shared";
 import {
   Badge,
   BrandHeader,
@@ -19,6 +14,7 @@ import {
   Screen,
   SubjectIconTile,
 } from "../../../components/ui";
+import { useWorkspaceSnapshot } from "../../../context/WorkspaceContext";
 import { colors, spacing, typography } from "../../../theme";
 
 const statusMeta: Record<
@@ -32,14 +28,15 @@ const statusMeta: Record<
 
 export default function StudentAgendaScreen() {
   const router = useRouter();
+  const snapshot = useWorkspaceSnapshot();
   const [filter, setFilter] = useState("All");
 
-  const rows = currentStudent.subjectIds.flatMap((subjectId) =>
-    getAssignments(subjectId).map((assignment) => ({
-      assignment,
-      subject: getSubject(subjectId),
-    })),
-  );
+  const rows = snapshot.allAssignments.flatMap((assignment) => {
+    const subject = snapshot.subjects.find(
+      (item) => item.id === assignment.subjectId,
+    );
+    return subject ? [{ assignment, subject }] : [];
+  });
   const filtered = rows.filter(({ assignment }) => {
     if (filter === "All") return true;
     return statusMeta[assignment.status].filter === filter;

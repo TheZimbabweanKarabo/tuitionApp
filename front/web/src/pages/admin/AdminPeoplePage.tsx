@@ -7,10 +7,12 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import type { DirectoryPerson } from "@tuition/shared";
+import { useAuth } from "../../context/AuthContext";
 import {
-  directoryPeople,
-  type DirectoryPerson,
-} from "@tuition/shared";
+  useWorkspace,
+  useWorkspaceSnapshot,
+} from "../../context/WorkspaceContext";
 import {
   Avatar,
   Badge,
@@ -24,11 +26,19 @@ import {
 } from "../../components/ui";
 import styles from "./AdminPeoplePage.module.css";
 
-const filterTabs = ["All People (8)", "Faculty (4)", "Students (4)"];
-
 export default function AdminPeoplePage() {
   const navigate = useNavigate();
+  const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
+  const { reload } = useWorkspace();
+  const directoryPeople = snapshot.directoryPeople;
+  const filterTabs = [
+    `All People (${directoryPeople.length})`,
+    `Faculty (${snapshot.facultyDirectory.length})`,
+    `Students (${snapshot.studentDirectory.length})`,
+  ];
   const [filter, setFilter] = useState(filterTabs[0]);
+  const activeFilter = filterTabs.includes(filter) ? filter : filterTabs[0];
   const [query, setQuery] = useState("");
   const [statusOverrides, setStatusOverrides] = useState<
     Record<string, DirectoryPerson["status"]>
@@ -38,22 +48,39 @@ export default function AdminPeoplePage() {
   const filtered = directoryPeople.filter((person) => {
     const status = statusOverrides[person.id] ?? person.status;
     const matchesTab =
-      filter === filterTabs[0] ||
-      (filter === filterTabs[1] && person.role === "Faculty") ||
-      (filter === filterTabs[2] && person.role === "Student");
+      activeFilter === filterTabs[0] ||
+      (activeFilter === filterTabs[1] && person.role === "Faculty") ||
+      (activeFilter === filterTabs[2] && person.role === "Student");
     const matchesQuery = `${person.name} ${person.role} ${status} ${person.department ?? ""} ${person.directoryId ?? ""} ${person.form ?? ""}`
       .toLowerCase()
       .includes(query.toLowerCase());
     return matchesTab && matchesQuery;
   });
 
-  const toggleArchive = (person: DirectoryPerson) => {
+  const toggleArchive = async (person: DirectoryPerson) => {
+    if (!activeAccount) return;
     const current = statusOverrides[person.id] ?? person.status;
-    const next = current === "Archived" ? "Active" : "Archived";
+    const next: DirectoryPerson["status"] =
+      current === "Archived" ? "Active" : "Archived";
     setStatusOverrides((prev) => ({ ...prev, [person.id]: next }));
-    setNotice(
-      `${person.name} ${next === "Archived" ? "archived" : "unarchived"}.`,
-    );
+    setNotice(null);
+    try {
+      await request(activeAccount.user.id, `/users/${person.id}/status`, {
+        method: "POST",
+        body: { status: next === "Archived" ? "archived" : "active" },
+      });
+      await reload();
+      setNotice(
+        `${person.name} ${next === "Archived" ? "archived" : "unarchived"}.`,
+      );
+    } catch (error) {
+      setStatusOverrides((prev) => ({ ...prev, [person.id]: current }));
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not update account status.",
+      );
+    }
   };
 
   return (
@@ -73,7 +100,7 @@ export default function AdminPeoplePage() {
       <div className={styles.toolbar}>
         <PillFilters
           options={filterTabs}
-          value={filter}
+          value={activeFilter}
           onChange={setFilter}
         />
         <Button
@@ -133,7 +160,7 @@ export default function AdminPeoplePage() {
                       icon={archived ? ArchiveRestore : Archive}
                       size="sm"
                       variant="secondary"
-                      onClick={() => toggleArchive(person)}
+                      onClick={() => void toggleArchive(person)}
                     />
                   </div>
                 </Card>
