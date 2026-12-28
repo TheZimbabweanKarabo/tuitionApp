@@ -3,8 +3,9 @@ import { env } from "./config/env.js";
 
 export const viteNodeApp = app;
 
-if (import.meta.env.PROD) {
-  app.listen(env.PORT, () => {
-    console.log(`Server listening on http://localhost:${env.PORT}`);
+const nodeEnv = process.env["NODE_ENV"];
+if (nodeEnv === "production") {
+  app.listen(env.PORT, "0.0.0.0", () => {
+    console.log(`Server listening on port ${env.PORT}`);
   });
 }
