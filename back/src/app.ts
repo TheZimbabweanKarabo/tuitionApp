@@ -35,13 +35,13 @@ if (env.NODE_ENV === "development") {
 }
 
 app.use(helmet());
-app.use(cors({
+app.use(cors(/*{
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
     callback(null, false);
   },
   credentials: true
-}));
+}*/));
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
