@@ -520,6 +520,7 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
           studentId: row.studentId,
           submitted: true,
           submittedLabel: `Submitted ${formatShortDate(rowSubmission.submittedAt)} • ${timeFormat.format(new Date(rowSubmission.submittedAt))}`,
+          fileId: rowSubmission.fileId ?? null,
           fileName,
           fileSize: formatSize(submittedFile?.sizeBytes),
           filePages: 2 + ((assessment.title.length + (student?.fullName.length ?? 0)) % 3)

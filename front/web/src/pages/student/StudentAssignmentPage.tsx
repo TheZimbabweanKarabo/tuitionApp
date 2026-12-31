@@ -197,13 +197,16 @@ export default function StudentAssignmentPage() {
               icon={Download}
               size="sm"
               variant="secondary"
-              disabled={locked}
-              onClick={() =>
-                setNotice({
-                  text: `Downloading ${detail.attachmentName} (${detail.attachmentSize})...`,
-                  tone: "success",
-                })
-              }
+              disabled={locked || !detail.attachmentFileId}
+              onClick={async () => {
+                if (!activeAccount || !detail.attachmentFileId) return;
+                try {
+                  const data = await request<{ url: string; file: { originalName: string } }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
+                  window.open(data.url, "_blank", "noopener,noreferrer");
+                } catch (error) {
+                  setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
+                }
+              }}
             />
           </div>
         </Card>

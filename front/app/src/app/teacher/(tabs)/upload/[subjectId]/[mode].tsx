@@ -1,7 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+
+type PickedFile = { name: string; uri: string; mimeType: string; size: number };
 import {
   Button,
   Card,
@@ -93,7 +96,7 @@ export default function TeacherUploadScreen() {
   const [headline, setHeadline] = useState("");
   const [message, setMessage] = useState("");
   const [notify, setNotify] = useState(true);
-  const [attachment, setAttachment] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<PickedFile | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
@@ -147,27 +150,56 @@ export default function TeacherUploadScreen() {
         ? "Post Assignment"
         : "Post Announcement";
 
-  const defaultAttachment =
-    mode === "notes"
-      ? "Chapter_5_Series_Notes.pdf"
-      : "Problem_Set_6_Series.pdf";
+  const pickAttachment = async () => {
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    setAttachment({
+      name: asset.name,
+      uri: asset.uri,
+      mimeType: asset.mimeType ?? "application/octet-stream",
+      size: asset.size ?? 0,
+    });
+  };
 
   const registerFile = async (
-    fileName: string,
+    file: PickedFile,
     purpose: "material" | "assignment_attachment",
   ) => {
     if (!activeAccount) throw new Error("Please sign in again.");
-    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const signed = await request<{ bucket: string; objectPath: string; token: string; signedUrl: string }>(
+      activeAccount.user.id,
+      "/files/upload-url",
+      {
+        method: "POST",
+        body: {
+          fileName: file.name,
+          mimeType: file.mimeType || "application/octet-stream",
+          sizeBytes: file.size || 1,
+          purpose,
+        },
+      },
+    );
+    const fileBody = await (await fetch(file.uri)).blob();
+    const uploadResponse = await fetch(signed.signedUrl, {
+      method: "PUT",
+      headers: { "content-type": file.mimeType || "application/octet-stream" },
+      body: fileBody,
+    });
+    if (!uploadResponse.ok) {
+      throw new Error("Could not upload the file to storage.");
+    }
     const data = await request<{ file: { id: string } }>(
       activeAccount.user.id,
       "/files",
       {
         method: "POST",
         body: {
-          objectPath: `local/${activeAccount.user.id}/${Date.now()}-${safeName}`,
-          originalName: fileName,
-          mimeType: "application/pdf",
-          sizeBytes: 1_400_000,
+          bucket: signed.bucket,
+          objectPath: signed.objectPath,
+          originalName: file.name,
+          mimeType: file.mimeType || "application/octet-stream",
+          sizeBytes: file.size || 1,
           purpose,
         },
       },
@@ -392,8 +424,8 @@ export default function TeacherUploadScreen() {
             <Dropzone
               title="Drop PDF or document here"
               hint="PDF, DOCX, or slides up to 25 MB"
-              attachment={attachment}
-              onBrowse={() => setAttachment(defaultAttachment)}
+              attachment={attachment?.name ?? null}
+              onBrowse={() => void pickAttachment()}
             />
           </>
         ) : null}
@@ -429,8 +461,8 @@ export default function TeacherUploadScreen() {
             <Dropzone
               title="Drop worksheet or PDF here"
               hint="PDF, DOCX, or ZIP up to 25 MB"
-              attachment={attachment}
-              onBrowse={() => setAttachment(defaultAttachment)}
+              attachment={attachment?.name ?? null}
+              onBrowse={() => void pickAttachment()}
             />
           </>
         ) : null}

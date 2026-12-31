@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   Avatar,
   Button,
@@ -102,15 +102,20 @@ export default function TeacherSubmissionsScreen() {
     }
   };
 
-  const deleteAttachment = async () => {
+  const deleteAttachment = () => {
     if (!activeAccount || !detail.attachmentFileId) return;
-    try {
-      await request(activeAccount.user.id, `/files/${detail.attachmentFileId}`, { method: "DELETE" });
-      setNotice("Attachment deleted.");
-      await reload();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not delete attachment.");
-    }
+    Alert.alert("Delete attachment", `Delete "${detail.attachmentName}"?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: async () => {
+        try {
+          await request(activeAccount.user.id, `/files/${detail.attachmentFileId}`, { method: "DELETE" });
+          setNotice("Attachment deleted.");
+          await reload();
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : "Could not delete attachment.");
+        }
+      } },
+    ]);
   };
 
   return (

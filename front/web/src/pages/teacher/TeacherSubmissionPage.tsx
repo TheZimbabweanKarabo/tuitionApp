@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
 import { DueCountdown } from "../../components/DueCountdown";
+import { useAuth } from "../../context/AuthContext";
 import { useWorkspaceSnapshot } from "../../context/WorkspaceContext";
 import {
   Button,
@@ -50,6 +51,7 @@ export default function TeacherSubmissionPage() {
     studentId: string;
   }>();
   const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
   const [notice, setNotice] = useState<string | null>(null);
 
   const subject = snapshot.subjects.find(
@@ -121,9 +123,18 @@ export default function TeacherSubmissionPage() {
               icon={Download}
               variant="secondary"
               size="sm"
-              onClick={() =>
-                setNotice(`Downloading ${entry.fileName} (${entry.fileSize})...`)
-              }
+              onClick={async () => {
+                if (!activeAccount || !entry.fileId) {
+                  setNotice("This submission file is not available for download.");
+                  return;
+                }
+                try {
+                  const data = await request<{ url: string; file: { originalName: string } }>(activeAccount.user.id, `/files/${entry.fileId}/download`);
+                  window.open(data.url, "_blank", "noopener,noreferrer");
+                } catch (error) {
+                  setNotice(error instanceof Error ? error.message : "Could not download submission.");
+                }
+              }}
             />
           </Card>
 

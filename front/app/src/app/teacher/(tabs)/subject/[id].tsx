@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { letterForScore, type SubjectInstance } from "@tuition/shared";
 import {
   Avatar,
@@ -16,6 +16,7 @@ import {
   Screen,
   SectionHeading,
   Toggle,
+  Field,
 } from "../../../../components/ui";
 import { UnderlineTabs } from "../../../../components/UnderlineTabs";
 import { useAuth } from "../../../../context/AuthContext";
@@ -118,6 +119,8 @@ function TeacherSubjectContent({
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [sessionDate, setSessionDate] = useState(() => { const n=new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`; });
+  const [sessionTopic, setSessionTopic] = useState("");
   const [announcementOpen, setAnnouncementOpen] = useState<(typeof announcements)[number] | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentSavingId, setCommentSavingId] = useState<string | null>(null);
@@ -204,9 +207,7 @@ function TeacherSubjectContent({
         await request(activeAccount.user.id, `/attendance/sessions/${selectedSession.id}`, { method: "PUT", body: { topic: selectedSession.topic, records } });
         setNotice({ text: `Attendance saved for Session ${selectedSession.sessionNumber}.`, tone: "success" });
       } else {
-        const now = new Date();
-        const sessionDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-        await request(activeAccount.user.id, `/instances/${subject.id}/attendance/sessions`, { method: "POST", body: { sessionDate, topic: "Class session", records } });
+        await request(activeAccount.user.id, `/instances/${subject.id}/attendance/sessions`, { method: "POST", body: { sessionDate, topic: sessionTopic.trim() || "Class session", records } });
         setNotice({ text: "Attendance saved.", tone: "success" });
         setCreatingSession(false);
       }
@@ -222,6 +223,9 @@ function TeacherSubjectContent({
   const openPlusAction = () => {
     if (tab === "Grades") { router.push(`/teacher/grade-select/${subject.id}`); return; }
     if (tab === "Content") { router.push(`/teacher/upload/${subject.id}/notes`); return; }
+    if (tab === "Announcements") { router.push(`/teacher/upload/${subject.id}/announcement`); return; }
+    if (tab === "Comments") { setNotice({ text: "Edit a student comment below and save it.", tone: "neutral" }); return; }
+    const n = new Date(); setSessionDate(`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`); setSessionTopic("");
     setCreatingSession(true); setSelectedSessionId(null); setAttendance({}); setNotice({ text: "Mark each student, then save.", tone: "neutral" });
   };
 
@@ -257,15 +261,20 @@ function TeacherSubjectContent({
     }
   };
 
-  const deleteMaterial = async (materialId: string, title: string) => {
+  const deleteMaterial = (materialId: string, title: string) => {
     if (!activeAccount) return;
-    try {
-      await request(activeAccount.user.id, `/materials/${materialId}`, { method: "DELETE" });
-      setNotice({ text: `"${title}" deleted.`, tone: "success" });
-      await reload();
-    } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : "Could not delete material.", tone: "neutral" });
-    }
+    Alert.alert("Delete file", `Delete "${title}"?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: async () => {
+        try {
+          await request(activeAccount.user.id, `/materials/${materialId}`, { method: "DELETE" });
+          setNotice({ text: `"${title}" deleted.`, tone: "success" });
+          await reload();
+        } catch (error) {
+          setNotice({ text: error instanceof Error ? error.message : "Could not delete material.", tone: "neutral" });
+        }
+      } },
+    ]);
   };
 
   return (
@@ -477,7 +486,13 @@ function TeacherSubjectContent({
                 <Button label={savingAttendance ? "Saving…" : "Save"} icon="checkmark-outline" disabled={savingAttendance} onPress={() => void saveAttendance()} />
                 <Button label="Back" variant="secondary" onPress={() => { setCreatingSession(false); setSelectedSessionId(null); }} />
               </View>
-              <Text style={styles.sessionHeading}>{creatingSession ? "New session (today)" : `Session ${selectedSession?.sessionNumber}`}</Text>
+              <Text style={styles.sessionHeading}>{creatingSession ? "New session" : `Session ${selectedSession?.sessionNumber}`}</Text>
+              {creatingSession ? (
+                <View style={styles.sessionForm}>
+                  <Field label="Session date (YYYY-MM-DD)" value={sessionDate} onChangeText={setSessionDate} placeholder="2026-06-10" />
+                  <Field label="Topic (optional)" value={sessionTopic} onChangeText={setSessionTopic} placeholder="Class session" />
+                </View>
+              ) : null}
               <Text style={styles.sessionHint}>Tap a status to cycle Present, Late, Absent, Excused.</Text>
               <View style={styles.summaryBadges}>
                 <Badge label={`${presentCount} Present`} tone="success" />
@@ -717,6 +732,7 @@ const styles = StyleSheet.create({
   commentInput: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, fontSize: 13, color: colors.text, backgroundColor: colors.surface, textAlignVertical: "top" },
   commentActions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" },
   commentMetaText: { ...typography.muted, fontSize: 12, flex: 1 },
+  sessionForm: { gap: spacing.sm },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(11,11,12,0.42)", justifyContent: "center", padding: spacing.lg },
   modalCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
   modalTitle: { fontSize: 20, fontWeight: "800", color: colors.text },

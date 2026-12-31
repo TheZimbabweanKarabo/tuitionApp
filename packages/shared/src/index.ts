@@ -182,6 +182,7 @@ export interface SubmissionEntry {
   studentId: string;
   submitted: boolean;
   submittedLabel: string;
+  fileId?: string | null;
   fileName?: string;
   fileSize?: string;
   filePages?: number;
