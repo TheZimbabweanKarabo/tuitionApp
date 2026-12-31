@@ -89,6 +89,12 @@ export default function StudentGradesScreen() {
               <Text style={styles.subjectMeta}>
                 {subject.teacher} • {subject.studentAttendance ?? 0}% attendance
               </Text>
+              {subject.studentTeacherComment ? (
+                <Text style={styles.commentText}>
+                  <Text style={styles.commentLabel}>Teacher comment: </Text>
+                  {subject.studentTeacherComment}
+                </Text>
+              ) : null}
             </View>
             <View style={styles.gradeBlock}>
               <Text style={styles.gradePercent}>
@@ -151,6 +157,16 @@ const styles = StyleSheet.create({
   subjectMeta: {
     ...typography.muted,
     fontSize: 12.5,
+  },
+  commentText: {
+    marginTop: 6,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: "#4b5565",
+  },
+  commentLabel: {
+    fontWeight: "700",
+    color: colors.text,
   },
   gradeBlock: {
     alignItems: "flex-end",

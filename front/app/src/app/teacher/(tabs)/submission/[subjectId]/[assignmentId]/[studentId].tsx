@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import {
   Button,
   Card,
@@ -12,6 +12,7 @@ import {
   SectionHeading,
 } from "../../../../../../components/ui";
 import { DueCountdown } from "../../../../../../components/DueCountdown";
+import { useAuth } from "../../../../../../context/AuthContext";
 import { useWorkspaceSnapshot } from "../../../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../../../lib/navigation";
 import {

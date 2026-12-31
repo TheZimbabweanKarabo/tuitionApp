@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import type { AssignmentItem, StudentAssessment } from "@tuition/shared";
 import {
   Badge,
@@ -16,6 +16,7 @@ import {
   SubjectIconTile,
 } from "../../../../components/ui";
 import { UnderlineTabs } from "../../../../components/UnderlineTabs";
+import { useAuth } from "../../../../context/AuthContext";
 import { useWorkspaceSnapshot } from "../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../lib/navigation";
 import {
@@ -26,7 +27,7 @@ import {
   typography,
 } from "../../../../theme";
 
-const TABS = ["Notes", "Assignments", "Grades", "Attendance"] as const;
+const TABS = ["Notes", "Assignments", "Grades", "Attendance", "Announcements"] as const;
 type SubjectTab = (typeof TABS)[number];
 
 function parseTab(value?: string): SubjectTab {
@@ -54,6 +55,7 @@ const assessmentIcon: Record<StudentAssessment["category"], keyof typeof Ionicon
 export default function StudentSubjectScreen() {
   const router = useRouter();
   const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
   const params = useLocalSearchParams<{ id: string; tab?: string }>();
   const subject = snapshot.subjects.find(
     (item) => item.id === String(params.id),
@@ -64,6 +66,8 @@ export default function StudentSubjectScreen() {
   const [assignmentFilter, setAssignmentFilter] = useState("All");
   const [gradeFilter, setGradeFilter] = useState("All");
   const [downloadedId, setDownloadedId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [openAnnouncement, setOpenAnnouncement] = useState<{ id: string; title: string; body: string; createdAt: string } | null>(null);
 
   useEffect(() => {
     if (params.tab) setTab(parseTab(params.tab));
@@ -86,23 +90,39 @@ export default function StudentSubjectScreen() {
     );
   }
 
-  const notes = snapshot.notesBySubject[subject.id] ?? [];
-  const assignments = (snapshot.assignmentsBySubject[subject.id] ?? []).filter(
+  const notes = (snapshot.notesBySubject ?? {})[subject.id] ?? [];
+  const assignments = ((snapshot.assignmentsBySubject ?? {})[subject.id] ?? []).filter(
     (item) => {
       if (assignmentFilter === "All") return true;
       return assignmentStatusMeta[item.status].filter === assignmentFilter;
     },
   );
   const assessments = (
-    snapshot.studentAssessmentsBySubject[subject.id] ?? []
+    (snapshot.studentAssessmentsBySubject ?? {})[subject.id] ?? []
   ).filter((assessment) => {
     if (gradeFilter === "Exams") return assessment.category === "exam";
     if (gradeFilter === "Quizzes") return assessment.category === "quiz";
     return true;
   });
-  const sessions = snapshot.attendanceBySubject[subject.id] ?? [];
-  const attendanceSummary = snapshot.attendanceSummaryBySubject[subject.id];
+  const sessions = (snapshot.attendanceBySubject ?? {})[subject.id] ?? [];
+  const attendanceSummary = (snapshot.attendanceSummaryBySubject ?? {})[subject.id];
+  const announcements = (snapshot.announcementsBySubject ?? {})[subject.id] ?? [];
   const studentName = snapshot.student?.name ?? snapshot.account.fullName;
+
+  const downloadNote = async (fileId: string | null | undefined, title: string, id: string) => {
+    if (!activeAccount || !fileId) {
+      setNotice("This note file is not available.");
+      return;
+    }
+    try {
+      const data = await request<{ url: string }>(activeAccount.user.id, `/files/${fileId}/download`);
+      await Linking.openURL(data.url);
+      setDownloadedId(id);
+      setNotice(null);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : `Could not download ${title}.`);
+    }
+  };
 
   const subtitle =
     tab === "Notes"
@@ -130,6 +150,8 @@ export default function StudentSubjectScreen() {
         />
       ) : null}
 
+      {notice ? <Notice text={notice} /> : null}
+
       {tab === "Notes" ? (
         <View style={styles.list}>
           {notes.length ? (
@@ -149,10 +171,10 @@ export default function StudentSubjectScreen() {
                   </Text>
                 </View>
                 <Button
-                  label={downloadedId === note.id ? "Saved" : "Download"}
+                  label={downloadedId === note.id ? "Opened" : "Download"}
                   size="sm"
                   icon={downloadedId === note.id ? "checkmark" : "download-outline"}
-                  onPress={() => setDownloadedId(note.id)}
+                  onPress={() => void downloadNote(note.fileId, note.title, note.id)}
                 />
               </Card>
             ))
@@ -163,9 +185,6 @@ export default function StudentSubjectScreen() {
               message="Your teacher hasn't uploaded notes for this subject yet."
             />
           )}
-          {downloadedId ? (
-            <Notice text="The note was saved to your device for offline review." />
-          ) : null}
         </View>
       ) : null}
 
@@ -310,7 +329,9 @@ export default function StudentSubjectScreen() {
                         ? "success"
                         : session.status === "Late"
                           ? "warning"
-                          : "danger"
+                          : session.status === "Absent"
+                            ? "danger"
+                            : "neutral"
                     }
                   />
                 </Card>
@@ -325,6 +346,37 @@ export default function StudentSubjectScreen() {
           </View>
         </View>
       ) : null}
+
+      {tab === "Announcements" ? (
+        <View style={styles.list}>
+          {announcements.length ? announcements.map((announcement) => (
+            <Pressable key={announcement.id} onPress={() => setOpenAnnouncement(announcement)}>
+              <Card style={styles.noteCard}>
+                <View style={[styles.noteIcon, { backgroundColor: subjectTones.orange.bg }]}>
+                  <Ionicons name="megaphone-outline" size={20} color={subjectTones.orange.fg} />
+                </View>
+                <View style={styles.noteCopy}>
+                  <Text style={styles.noteTitle}>{announcement.title}</Text>
+                  <Text style={styles.noteMeta} numberOfLines={2}>{announcement.body}</Text>
+                </View>
+              </Card>
+            </Pressable>
+          )) : (
+            <EmptyState icon="megaphone-outline" title="No announcements yet" message="Announcements for this subject will appear here." />
+          )}
+        </View>
+      ) : null}
+
+      <Modal visible={!!openAnnouncement} transparent animationType="fade" onRequestClose={() => setOpenAnnouncement(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setOpenAnnouncement(null)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>{openAnnouncement?.title}</Text>
+            <Text style={styles.modalMeta}>{openAnnouncement ? new Date(openAnnouncement.createdAt).toLocaleString() : ""}</Text>
+            <Text style={styles.modalBody}>{openAnnouncement?.body}</Text>
+            <Button label="Close" variant="secondary" onPress={() => setOpenAnnouncement(null)} />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -456,5 +508,31 @@ const styles = StyleSheet.create({
   sessionMeta: {
     ...typography.muted,
     fontSize: 12.5,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(11,11,12,0.42)",
+    justifyContent: "center",
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: colors.text,
+  },
+  modalMeta: {
+    ...typography.muted,
+    fontSize: 12,
+  },
+  modalBody: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: colors.text,
   },
 });

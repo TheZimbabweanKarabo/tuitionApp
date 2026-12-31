@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { letterForScore, type SubjectInstance } from "@tuition/shared";
 import {
   Avatar,
@@ -32,7 +32,7 @@ import {
   typography,
 } from "../../../../theme";
 
-const TABS = ["Content", "Grades", "Attendance"] as const;
+const TABS = ["Content", "Grades", "Attendance", "Announcements", "Comments"] as const;
 type TeacherTab = (typeof TABS)[number];
 
 function parseTab(value?: string): TeacherTab {
@@ -96,10 +96,16 @@ function TeacherSubjectContent({
   const assessments = snapshot.teacherAssessments.filter(
     (item) => item.subjectId === subject.id,
   );
-  const roster = snapshot.studentRosterBySubject[subject.id] ?? [];
-  const materials = snapshot.teacherMaterialsBySubject[subject.id] ?? [];
-  const enrollments = snapshot.enrollmentsBySubject[subject.id] ?? [];
-  const sessions = snapshot.attendanceSessionsBySubject[subject.id] ?? [];
+  const roster = (snapshot.studentRosterBySubject ?? {})[subject.id] ?? [];
+  const materials = (snapshot.teacherMaterialsBySubject ?? {})[subject.id] ?? [];
+  const enrollments = (snapshot.enrollmentsBySubject ?? {})[subject.id] ?? [];
+  const sessions = (snapshot.attendanceSessionsBySubject ?? {})[subject.id] ?? [];
+  const announcements = (snapshot.announcementsBySubject ?? {})[subject.id] ?? [];
+  const comments = (snapshot.subjectCommentsBySubject ?? {})[subject.id] ?? [];
+  const commentRows = comments.length ? comments : enrollments.map((enrollment) => {
+    const student = roster.find((person) => person.id === enrollment.studentId);
+    return { enrollmentId: enrollment.id, studentId: enrollment.studentId, studentName: student?.name ?? "Student", directoryId: student?.directoryId ?? "—", comment: null, authorName: null, updatedAt: null };
+  });
 
   const [tab, setTab] = useState<TeacherTab>(parseTab(paramTab));
   const [accessOpen, setAccessOpen] = useState(subject.status === "open");
@@ -112,6 +118,9 @@ function TeacherSubjectContent({
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [announcementOpen, setAnnouncementOpen] = useState<(typeof announcements)[number] | null>(null);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentSavingId, setCommentSavingId] = useState<string | null>(null);
 
   useEffect(() => { if (paramTab) setTab(parseTab(paramTab)); }, [paramTab]);
 
@@ -221,6 +230,44 @@ function TeacherSubjectContent({
     router.push(`/teacher/upload/${subject.id}/${type}`);
   };
 
+  const saveComment = async (enrollmentId: string) => {
+    if (!activeAccount) return;
+    setCommentSavingId(enrollmentId);
+    setNotice(null);
+    try {
+      const raw = commentDrafts[enrollmentId];
+      const comment = (raw ?? commentRows.find((item) => item.enrollmentId === enrollmentId)?.comment ?? "").trim();
+      await request(activeAccount.user.id, `/enrollments/${enrollmentId}/comment`, { method: "PUT", body: { comment: comment || null } });
+      setNotice({ text: comment ? "Comment saved." : "Comment cleared.", tone: "success" });
+      await reload();
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : "Could not save comment.", tone: "neutral" });
+    } finally {
+      setCommentSavingId(null);
+    }
+  };
+
+  const downloadFile = async (fileId: string | null | undefined, fallbackName: string) => {
+    if (!activeAccount || !fileId) { setNotice({ text: "No file attached.", tone: "neutral" }); return; }
+    try {
+      const data = await request<{ url: string }>(activeAccount.user.id, `/files/${fileId}/download`);
+      await Linking.openURL(data.url);
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : `Could not download ${fallbackName}.`, tone: "neutral" });
+    }
+  };
+
+  const deleteMaterial = async (materialId: string, title: string) => {
+    if (!activeAccount) return;
+    try {
+      await request(activeAccount.user.id, `/materials/${materialId}`, { method: "DELETE" });
+      setNotice({ text: `"${title}" deleted.`, tone: "success" });
+      await reload();
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : "Could not delete material.", tone: "neutral" });
+    }
+  };
+
   return (
     <Screen>
       <DetailHeader
@@ -300,6 +347,12 @@ function TeacherSubjectContent({
                     <View style={styles.materialCopy}>
                       <Text style={styles.materialTitle}>{material.title}</Text>
                       <Text style={styles.materialMeta}>{material.meta}</Text>
+                      {material.fileId ? (
+                        <View style={styles.inlineActions}>
+                          <Pressable onPress={() => void downloadFile(material.fileId, material.title)}><Text style={styles.linkAction}>Download</Text></Pressable>
+                          <Pressable onPress={() => void deleteMaterial(material.id, material.title)}><Text style={styles.linkDanger}>Delete</Text></Pressable>
+                        </View>
+                      ) : null}
                     </View>
                     <Button
                       label={material.actionLabel}
@@ -456,6 +509,66 @@ function TeacherSubjectContent({
         </View>
       ) : null}
 
+      {tab === "Announcements" ? (
+        <View style={styles.stack}>
+          <Button label="Post announcement" icon="megaphone-outline" size="sm" variant="secondary" onPress={() => router.push(`/teacher/upload/${subject.id}/announcement`)} style={styles.selfStart} />
+          <View style={styles.list}>
+            {announcements.length ? announcements.map((announcement) => (
+              <Pressable key={announcement.id} onPress={() => setAnnouncementOpen(announcement)}>
+                <Card style={styles.materialCard}>
+                  <View style={[styles.materialIcon, { backgroundColor: subjectTones.orange.bg }]}>
+                    <Ionicons name="megaphone-outline" size={20} color={subjectTones.orange.fg} />
+                  </View>
+                  <View style={styles.materialCopy}>
+                    <Text style={styles.materialTitle}>{announcement.title}</Text>
+                    <Text style={styles.materialMeta} numberOfLines={2}>{announcement.body}</Text>
+                  </View>
+                </Card>
+              </Pressable>
+            )) : <EmptyState icon="megaphone-outline" title="No announcements yet" message="Post the first announcement for this subject." />}
+          </View>
+        </View>
+      ) : null}
+
+      {tab === "Comments" ? (
+        <View style={styles.stack}>
+          <SectionHeading title="Subject comments" meta="Visible to the student, assigned teachers, and admins" />
+          <View style={styles.list}>
+            {commentRows.length ? commentRows.map((comment) => {
+              const draft = commentDrafts[comment.enrollmentId] ?? comment.comment ?? "";
+              return (
+                <Card key={comment.enrollmentId} style={styles.commentCard}>
+                  <Text style={styles.rosterName}>{comment.studentName}</Text>
+                  <Text style={styles.rosterMeta}>ID #{comment.directoryId}</Text>
+                  <TextInput
+                    style={styles.commentInput}
+                    value={draft}
+                    onChangeText={(value) => setCommentDrafts((prev) => ({ ...prev, [comment.enrollmentId]: value }))}
+                    placeholder="Add a comment for this student"
+                    multiline
+                  />
+                  <View style={styles.commentActions}>
+                    <Text style={styles.commentMetaText}>{comment.authorName ? `Last by ${comment.authorName}` : "No comment yet"}</Text>
+                    <Button label={commentSavingId === comment.enrollmentId ? "Saving…" : "Save comment"} size="sm" variant="secondary" disabled={commentSavingId === comment.enrollmentId} onPress={() => void saveComment(comment.enrollmentId)} />
+                  </View>
+                </Card>
+              );
+            }) : <EmptyState icon="chatbubble-outline" title="No enrolled students" message="Enroll students before leaving subject comments." />}
+          </View>
+        </View>
+      ) : null}
+
+      <Modal visible={!!announcementOpen} transparent animationType="fade" onRequestClose={() => setAnnouncementOpen(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setAnnouncementOpen(null)}>
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitle}>{announcementOpen?.title}</Text>
+            <Text style={styles.modalMeta}>{announcementOpen ? new Date(announcementOpen.createdAt).toLocaleString() : ""}</Text>
+            <Text style={styles.modalBody}>{announcementOpen?.body}</Text>
+            <Button label="Close" variant="secondary" onPress={() => setAnnouncementOpen(null)} />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <View style={styles.plusWrap}>
         <RoundIconButton
           icon="add"
@@ -597,4 +710,16 @@ const styles = StyleSheet.create({
     marginTop: -spacing.xs,
     marginBottom: spacing.sm,
   },
+  inlineActions: { flexDirection: "row", gap: 12, marginTop: 4 },
+  linkAction: { fontSize: 12, fontWeight: "700", color: colors.text },
+  linkDanger: { fontSize: 12, fontWeight: "700", color: "#b42318" },
+  commentCard: { gap: 8 },
+  commentInput: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, fontSize: 13, color: colors.text, backgroundColor: colors.surface, textAlignVertical: "top" },
+  commentActions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  commentMetaText: { ...typography.muted, fontSize: 12, flex: 1 },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(11,11,12,0.42)", justifyContent: "center", padding: spacing.lg },
+  modalCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
+  modalTitle: { fontSize: 20, fontWeight: "800", color: colors.text },
+  modalMeta: { ...typography.muted, fontSize: 12 },
+  modalBody: { fontSize: 14, lineHeight: 21, color: colors.text },
 });
