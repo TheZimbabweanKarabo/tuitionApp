@@ -27,6 +27,7 @@ import { asyncHandler } from "../../lib/async-handler.js";
 import { requireAuth } from "../../middleware/auth.js";
 import type {
   AdminProfile,
+  AnnouncementItem,
   AttendanceLogEntry,
   AttendanceSessionInfo,
   AttendanceSummary,
@@ -43,7 +44,6 @@ import type {
   SubmissionEntry,
   TeacherActivityItem,
   TeacherAssessment,
-  TeacherAttendanceEntry,
   TeacherMaterial,
   TeacherProfile,
   WorkspaceSnapshot,
@@ -157,9 +157,10 @@ function attendanceSummary(sessions: SessionRow[], records: RecordRow[], enrollm
   const present = mine.filter((record) => record.status === "present").length;
   const late = mine.filter((record) => record.status === "late").length;
   const absent = mine.filter((record) => record.status === "absent").length;
-  const totalSessions = mine.length;
-  const percent = totalSessions ? Math.round(((present + late * 0.5) / totalSessions) * 1000) / 10 : 0;
-  return { totalSessions, present, late, absent, attendedSessions: present + late, percent };
+  const excused = mine.filter((record) => record.status === "excused").length;
+  const counted = present + late + absent;
+  const percent = counted ? Math.round(((present + late * 0.5) / counted) * 1000) / 10 : 0;
+  return { totalSessions: mine.length, present, late, absent, excused, attendedSessions: present + late, percent };
 }
 
 workspaceRouter.get("/", asyncHandler(async (req, res) => {
@@ -412,13 +413,13 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
   const assignmentsBySubject: Record<string, AssignmentItem[]> = {};
   const attendanceBySubject: Record<string, AttendanceLogEntry[]> = {};
   const attendanceSummaryBySubject: Record<string, AttendanceSummary> = {};
-  const attendanceSessionBySubject: Record<string, AttendanceSessionInfo> = {};
-  const teacherAttendanceBySubject: Record<string, TeacherAttendanceEntry[]> = {};
+  const attendanceSessionsBySubject: Record<string, AttendanceSessionInfo[]> = {};
   const submissionRoster: Record<string, SubmissionEntry[]> = {};
   const assignmentDetailsById: Record<string, AssignmentDetail> = {};
   const studentRosterBySubject: Record<string, StudentRosterPerson[]> = {};
   const enrollmentsBySubject: Record<string, EnrollmentRef[]> = {};
-
+  const announcementsBySubject: Record<string, AnnouncementItem[]> = {};
+  const subjectCommentsBySubject: Record<string, import("@tuition/shared").SubjectComment[]> = {};
   const allAssignments: AssignmentItem[] = [];
 
   const activityIconForSubject = (subject: SubjectInstance): StudentActivityItem["icon"] => {
@@ -452,7 +453,8 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
         title: material.title,
         fileType,
         size: formatSize(file?.sizeBytes),
-        uploadedLabel: formatShortDate(material.publishedAt)
+        uploadedLabel: formatShortDate(material.publishedAt),
+        fileId: material.fileId ?? null
       };
     });
 
@@ -499,7 +501,8 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
         attachmentName,
         attachmentMeta: attachmentSize,
         attachmentOwner: subject.teacher,
-        attachmentSize
+        attachmentSize,
+        attachmentFileId: detail.attachmentFileId ?? null
       };
 
       const rosterRows = auth.role === "student"
@@ -540,7 +543,8 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
           meta: `Notes • ${fileType} ${formatSize(file?.sizeBytes)} • ${formatShortDate(material.publishedAt)}`,
           type: "notes",
           actionLabel: "Edit",
-          tone: subject.color
+          tone: subject.color,
+          fileId: material.fileId ?? undefined
         });
       }
       for (const assessment of assignmentAssessments) {
@@ -553,47 +557,67 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
           type: "assignment",
           actionLabel: "Review",
           tone: "orange",
-          assignmentId: assessment.id
-        });
-      }
-      for (const announcement of instanceAnnouncements) {
-        materialsForSubject.push({
-          id: announcement.id,
-          title: announcement.title,
-          meta: `Announcement • Posted ${formatShortDate(announcement.createdAt)}`,
-          type: "announcement",
-          actionLabel: "Edit",
-          tone: "emerald"
+          assignmentId: assessment.id,
+          fileId: detail.attachmentFileId ?? undefined
         });
       }
       teacherMaterialsBySubject[instance.id] = materialsForSubject;
     }
 
-    const sortedSessionsDesc = [...sessions].sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
-    const latestSession = sortedSessionsDesc[0];
-    if (latestSession) {
-      attendanceSessionBySubject[instance.id] = {
-        id: latestSession.id,
-        date: latestSession.sessionDate,
-        sessionNumber: sessions.findIndex((session) => session.id === latestSession.id) + 1,
-        topic: latestSession.topic ?? "Class session"
+    const sortedSessionsDesc = [...sessions].sort((a, b) => b.sessionDate.localeCompare(a.sessionDate) || b.createdAt.getTime() - a.createdAt.getTime());
+    attendanceSessionsBySubject[instance.id] = sortedSessionsDesc.map((session) => {
+      const sessionRecords = (recordsBySession.get(session.id) ?? []).filter((record) =>
+        enrollmentRows.some((row) => row.id === record.enrollmentId)
+      );
+      const present = sessionRecords.filter((record) => record.status === "present").length;
+      const late = sessionRecords.filter((record) => record.status === "late").length;
+      const absent = sessionRecords.filter((record) => record.status === "absent").length;
+      const excused = sessionRecords.filter((record) => record.status === "excused").length;
+      return {
+        id: session.id,
+        date: session.sessionDate,
+        sessionNumber: sessions.findIndex((item) => item.id === session.id) + 1,
+        topic: session.topic ?? "Class session",
+        present,
+        late,
+        absent,
+        excused,
+        unrecorded: Math.max(0, enrollmentRows.length - sessionRecords.length),
+        recordedCount: sessionRecords.length,
+        totalStudents: enrollmentRows.length
       };
-    }
+    });
+
+    const visibleAnnouncements = instanceAnnouncements.filter((announcement) => {
+      if (auth.role !== "student") return true;
+      return announcement.audience === "all" || announcement.audience === "students";
+    });
+    announcementsBySubject[instance.id] = visibleAnnouncements.map((announcement) => ({
+      id: announcement.id,
+      title: announcement.title,
+      body: announcement.body,
+      audience: announcement.audience,
+      createdAt: new Date(announcement.createdAt).toISOString()
+    }));
 
     if (auth.role === "student") {
       const enrollment = enrollmentRows.find((row) => row.studentId === auth.id);
       if (enrollment) {
+        subject.studentTeacherComment = enrollment.teacherComment ?? null;
         attendanceSummaryBySubject[instance.id] = attendanceSummary(sessions, allRecords, enrollment.id);
         attendanceBySubject[instance.id] = sortedSessionsDesc.map((session) => {
           const sessionIndex = sessions.findIndex((item) => item.id === session.id);
           const record = allRecords.find((item) => item.sessionId === session.id && item.enrollmentId === enrollment.id);
           const parsedTime = parseSchedule(instance.scheduleLabel).time;
+          const status = record
+            ? (capitalize(record.status) as AttendanceLogEntry["status"])
+            : "Not recorded";
           return {
             id: session.id,
             sessionNumber: sessionIndex + 1,
             topic: session.topic ?? "Class session",
             dateLabel: formatWeekdayDate(session.sessionDate, parsedTime || undefined),
-            status: record ? (capitalize(record.status) as AttendanceLogEntry["status"]) : "Present"
+            status
           };
         });
         studentAssessmentsBySubject[instance.id] = instanceAssessments
@@ -636,16 +660,18 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
       });
       studentRosterBySubject[instance.id] = roster;
       enrollmentsBySubject[instance.id] = enrollmentRows.map((row) => ({ id: row.id, studentId: row.studentId }));
-
-      const latestRecords = latestSession ? (recordsBySession.get(latestSession.id) ?? []) : [];
-      teacherAttendanceBySubject[instance.id] = enrollmentRows.map((row) => {
-        const latestRecord = latestRecords.find((record) => record.enrollmentId === row.id);
-        const summary = attendanceSummary(sessions, allRecords, row.id);
+      subjectCommentsBySubject[instance.id] = enrollmentRows.map((row) => {
+        const student = userById.get(row.studentId);
+        const profile = profileByUserId.get(row.studentId);
+        const author = row.teacherCommentAuthorUserId ? userById.get(row.teacherCommentAuthorUserId) : null;
         return {
+          enrollmentId: row.id,
           studentId: row.studentId,
-          status: latestRecord ? (capitalize(latestRecord.status) as TeacherAttendanceEntry["status"]) : "Present",
-          overallPercent: Math.round(summary.percent),
-          attendedLabel: `${summary.attendedSessions}/${summary.totalSessions}`
+          studentName: student?.fullName ?? "Student",
+          directoryId: profile?.directoryId ?? "—",
+          comment: row.teacherComment ?? null,
+          authorName: author?.fullName ?? null,
+          updatedAt: row.teacherCommentUpdatedAt ? new Date(row.teacherCommentUpdatedAt).toISOString() : null
         };
       });
     }
@@ -821,7 +847,9 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
     const averages = accessibleInstances
       .map((instance) => averageForStudent(instance.id, currentAccount.id))
       .filter((value): value is number => value !== null);
-    const attendanceValues = Object.values(attendanceSummaryBySubject).map((summary) => summary.percent).filter((value) => value > 0);
+    const attendanceValues = Object.values(attendanceSummaryBySubject)
+      .filter((summary) => summary.totalSessions > 0)
+      .map((summary) => summary.percent);
     const overallAverage = averages.length ? Math.round((averages.reduce((sum, value) => sum + value, 0) / averages.length) * 10) / 10 : 0;
     const attendanceRate = attendanceValues.length ? Math.round((attendanceValues.reduce((sum, value) => sum + value, 0) / attendanceValues.length) * 10) / 10 : 0;
     const highestInstance = accessibleInstances
@@ -942,12 +970,11 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
     studentAssessmentsBySubject,
     attendanceBySubject,
     attendanceSummaryBySubject,
-    attendanceSessionBySubject,
+    attendanceSessionsBySubject,
     assignmentsBySubject,
     allAssignments,
     assignmentDetails: assignmentDetailsById,
     teacherAssessments,
-    teacherAttendanceBySubject,
     teacherMaterialsBySubject,
     teacherHomeActivity,
     studentHomeActivities,
@@ -956,7 +983,9 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
     facultyDirectory,
     studentDirectory,
     studentRosterBySubject,
-    enrollmentsBySubject
+    enrollmentsBySubject,
+    announcementsBySubject,
+    subjectCommentsBySubject
   };
 
   res.json({ snapshot });

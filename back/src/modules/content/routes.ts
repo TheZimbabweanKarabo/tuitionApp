@@ -4,10 +4,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { param } from "../../lib/params.js";
 import { db } from "../../db/index.js";
-import { courseMaterials, storedFiles } from "../../db/schema/index.js";
+import { assessments, assignmentDetails, assignmentSubmissions, courseMaterials, enrollments, storedFiles } from "../../db/schema/index.js";
 import { asyncHandler } from "../../lib/async-handler.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { requireAuth } from "../../middleware/auth.js";
 import { assertCanViewInstance, assertTeacherAssigned, getInstanceOrThrow } from "../../lib/access.js";
 import { env } from "../../config/env.js";
 import { requireSupabase } from "../../storage/supabase.js";
@@ -88,15 +88,106 @@ contentRouter.get("/files/:id", asyncHandler(async (req, res) => {
   res.json({ file });
 }));
 
-contentRouter.get("/files/:id/download", asyncHandler(async (req, res) => {
-  const [file] = await db.select().from(storedFiles).where(eq(storedFiles.id, param(req.params.id))).limit(1);
+async function assertFileReadable(fileId: string, auth: { id: string; role: "admin" | "teacher" | "student" }) {
+  const [file] = await db.select().from(storedFiles).where(eq(storedFiles.id, fileId)).limit(1);
   if (!file) throw notFound("File not found");
-  // Access control is enforced by the calling context (material/assignment/submission routes).
-  // This endpoint requires authentication and returns a short-lived signed URL.
+
+  const [material] = await db.select().from(courseMaterials).where(eq(courseMaterials.fileId, fileId)).limit(1);
+  if (material) {
+    await assertCanViewInstance(material.instanceId, auth);
+    return { file, instanceId: material.instanceId, kind: "material" as const, material, assignment: null };
+  }
+
+  const [assignment] = await db.select({ assessment: assessments, detail: assignmentDetails })
+    .from(assignmentDetails)
+    .innerJoin(assessments, eq(assessments.id, assignmentDetails.assessmentId))
+    .where(eq(assignmentDetails.attachmentFileId, fileId))
+    .limit(1);
+  if (assignment) {
+    await assertCanViewInstance(assignment.assessment.instanceId, auth);
+    return { file, instanceId: assignment.assessment.instanceId, kind: "assignment_attachment" as const, material: null, assignment };
+  }
+
+  const [submission] = await db.select({ submission: assignmentSubmissions, assessment: assessments, enrollment: enrollments })
+    .from(assignmentSubmissions)
+    .innerJoin(assessments, eq(assessments.id, assignmentSubmissions.assessmentId))
+    .innerJoin(enrollments, eq(enrollments.id, assignmentSubmissions.enrollmentId))
+    .where(eq(assignmentSubmissions.fileId, fileId))
+    .limit(1);
+  if (submission) {
+    if (auth.role === "admin") return { file, instanceId: submission.assessment.instanceId, kind: "submission" as const, material: null, assignment: null };
+    if (auth.role === "teacher") {
+      await assertTeacherAssigned(submission.assessment.instanceId, auth.id);
+      return { file, instanceId: submission.assessment.instanceId, kind: "submission" as const, material: null, assignment: null };
+    }
+    if (submission.enrollment.studentId !== auth.id) throw forbidden("You cannot access this file");
+    return { file, instanceId: submission.assessment.instanceId, kind: "submission" as const, material: null, assignment: null };
+  }
+
+  if (auth.role === "admin" || file.uploadedByUserId === auth.id) return { file, instanceId: null, kind: "orphan" as const, material: null, assignment: null };
+  throw forbidden("You cannot access this file");
+}
+
+async function deleteStoredFileIfUnreferenced(fileId: string) {
+  const [file] = await db.select().from(storedFiles).where(eq(storedFiles.id, fileId)).limit(1);
+  if (!file) return;
+  const [matRef] = await db.select({ id: courseMaterials.id }).from(courseMaterials).where(eq(courseMaterials.fileId, fileId)).limit(1);
+  const [assignRef] = await db.select({ id: assignmentDetails.assessmentId }).from(assignmentDetails).where(eq(assignmentDetails.attachmentFileId, fileId)).limit(1);
+  const [subRef] = await db.select({ id: assignmentSubmissions.id }).from(assignmentSubmissions).where(eq(assignmentSubmissions.fileId, fileId)).limit(1);
+  if (matRef || assignRef || subRef) return;
   const supabase = requireSupabase();
-  const { data, error } = await supabase.storage.from(file.bucket).createSignedUrl(file.objectPath, 60 * 10);
+  const { error } = await supabase.storage.from(file.bucket).remove([file.objectPath]);
+  if (error) throw badRequest(`Could not delete file from storage: ${error.message}`);
+  await db.delete(storedFiles).where(eq(storedFiles.id, fileId));
+}
+
+contentRouter.get("/files/:id/download", asyncHandler(async (req, res) => {
+  const { file } = await assertFileReadable(param(req.params.id), req.auth!);
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.storage.from(file.bucket).createSignedUrl(file.objectPath, 60 * 10, { download: file.originalName });
   if (error || !data) throw badRequest(`Could not create download URL: ${error?.message ?? "unknown error"}`);
   res.json({ url: data.signedUrl, file });
+}));
+
+contentRouter.delete("/files/:id", asyncHandler(async (req, res) => {
+  const auth = req.auth!;
+  const [file] = await db.select().from(storedFiles).where(eq(storedFiles.id, param(req.params.id))).limit(1);
+  if (!file) throw notFound("File not found");
+
+  const [material] = await db.select().from(courseMaterials).where(eq(courseMaterials.fileId, file.id)).limit(1);
+  const [assignment] = await db.select({ assessment: assessments, detail: assignmentDetails })
+    .from(assignmentDetails)
+    .innerJoin(assessments, eq(assessments.id, assignmentDetails.assessmentId))
+    .where(eq(assignmentDetails.attachmentFileId, file.id))
+    .limit(1);
+
+  if (!material && !assignment) {
+    if (auth.role !== "admin" && file.uploadedByUserId !== auth.id) throw forbidden();
+  } else if (material) {
+    if (auth.role === "teacher") await assertTeacherAssigned(material.instanceId, auth.id);
+    else if (auth.role !== "admin") throw forbidden();
+  } else if (assignment) {
+    if (auth.role === "teacher") await assertTeacherAssigned(assignment.assessment.instanceId, auth.id);
+    else if (auth.role !== "admin") throw forbidden();
+  }
+
+  if (material) {
+    await db.update(courseMaterials).set({ fileId: null, updatedAt: new Date() }).where(eq(courseMaterials.id, material.id));
+  }
+  if (assignment) {
+    await db.update(assignmentDetails).set({ attachmentFileId: null }).where(eq(assignmentDetails.assessmentId, assignment.assessment.id));
+  }
+
+  await deleteStoredFileIfUnreferenced(file.id);
+  await logActivity({
+    actorUserId: auth.id,
+    instanceId: material?.instanceId ?? assignment?.assessment.instanceId ?? null,
+    action: "file.deleted",
+    entityType: "stored_file",
+    entityId: file.id,
+    summary: `Deleted file "${file.originalName}"`
+  });
+  res.status(204).send();
 }));
 
 contentRouter.get("/instances/:id/materials", asyncHandler(async (req, res) => {
@@ -145,5 +236,14 @@ contentRouter.delete("/materials/:id", asyncHandler(async (req, res) => {
   if (auth.role === "teacher") await assertTeacherAssigned(existing.instanceId, auth.id);
   else if (auth.role !== "admin") throw forbidden();
   await db.delete(courseMaterials).where(eq(courseMaterials.id, existing.id));
+  if (existing.fileId) await deleteStoredFileIfUnreferenced(existing.fileId);
+  await logActivity({
+    actorUserId: auth.id,
+    instanceId: existing.instanceId,
+    action: "material.deleted",
+    entityType: "course_material",
+    entityId: existing.id,
+    summary: `Deleted material "${existing.title}"`
+  });
   res.status(204).send();
 }));

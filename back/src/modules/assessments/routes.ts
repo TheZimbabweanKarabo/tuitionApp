@@ -181,6 +181,39 @@ assessmentsRouter.post("/assignments/:id/submit", asyncHandler(async (req, res) 
   res.status(existing ? 200 : 201).json({ submission });
 }));
 
+assessmentsRouter.patch("/assignments/:id/due-date", asyncHandler(async (req, res) => {
+  const auth = req.auth!;
+  const [assessment] = await db.select().from(assessments).where(eq(assessments.id, param(req.params.id))).limit(1);
+  if (!assessment || assessment.type !== "assignment") throw notFound("Assignment not found");
+  const instance = await getInstanceOrThrow(assessment.instanceId);
+  if (auth.role === "teacher") await assertTeacherAssigned(instance.id, auth.id);
+  else if (auth.role !== "admin") throw forbidden();
+
+  const [assignment] = await db.select().from(assignmentDetails).where(eq(assignmentDetails.assessmentId, assessment.id)).limit(1);
+  if (!assignment) throw notFound("Assignment details not found");
+
+  const input = z.object({ dueAt: z.string().datetime() }).parse(req.body);
+  const nextDueAt = new Date(input.dueAt);
+  const now = new Date();
+  if (assignment.dueAt.getTime() > now.getTime()) throw badRequest("Only past-due assignments can be extended");
+  if (nextDueAt.getTime() <= assignment.dueAt.getTime()) throw badRequest("New deadline must be after the current deadline");
+  if (nextDueAt.getTime() <= now.getTime()) throw badRequest("New deadline must be in the future");
+
+  const [updated] = await db.update(assignmentDetails)
+    .set({ dueAt: nextDueAt })
+    .where(eq(assignmentDetails.assessmentId, assessment.id))
+    .returning();
+  await logActivity({
+    actorUserId: auth.id,
+    instanceId: instance.id,
+    action: "assignment.deadline_extended",
+    entityType: "assignment",
+    entityId: assessment.id,
+    summary: `Extended deadline for "${assessment.title}" from ${assignment.dueAt.toISOString()} to ${nextDueAt.toISOString()}`
+  });
+  res.json({ assignment: updated });
+}));
+
 assessmentsRouter.get("/instances/:id/assignments", asyncHandler(async (req, res) => {
   await assertCanViewInstance(param(req.params.id), req.auth!);
   const rows = await db.select({ assessment: assessments, assignment: assignmentDetails })

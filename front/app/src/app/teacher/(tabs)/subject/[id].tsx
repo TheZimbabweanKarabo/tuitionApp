@@ -40,7 +40,7 @@ function parseTab(value?: string): TeacherTab {
   return TABS.find((tab) => tab.toLowerCase() === normalized) ?? "Content";
 }
 
-const attendanceStatuses = ["Present", "Late", "Absent"] as const;
+const attendanceStatuses = ["Present", "Late", "Absent", "Excused"] as const;
 type AttendanceStatus = (typeof attendanceStatuses)[number];
 
 export default function TeacherSubjectScreen() {
@@ -97,59 +97,53 @@ function TeacherSubjectContent({
     (item) => item.subjectId === subject.id,
   );
   const roster = snapshot.studentRosterBySubject[subject.id] ?? [];
-  const teacherAttendance =
-    snapshot.teacherAttendanceBySubject[subject.id] ?? [];
   const materials = snapshot.teacherMaterialsBySubject[subject.id] ?? [];
   const enrollments = snapshot.enrollmentsBySubject[subject.id] ?? [];
-  const sessionInfo = snapshot.attendanceSessionBySubject[subject.id];
+  const sessions = snapshot.attendanceSessionsBySubject[subject.id] ?? [];
 
   const [tab, setTab] = useState<TeacherTab>(parseTab(paramTab));
   const [accessOpen, setAccessOpen] = useState(subject.status === "open");
   const [selectedAssessmentId, setSelectedAssessmentId] = useState(
     assessments[0]?.id ?? "",
   );
-  const [attendance, setAttendance] = useState<
-    Record<string, AttendanceStatus>
-  >(() =>
-    Object.fromEntries(
-      teacherAttendance.map((entry) => [entry.studentId, entry.status]),
-    ),
-  );
-  const [notice, setNotice] = useState<{
-    text: string;
-    tone: "success" | "neutral";
-  } | null>(null);
+  const [attendance, setAttendance] = useState<Record<string, AttendanceStatus>>({});
+  const [notice, setNotice] = useState<{ text: string; tone: "success" | "neutral" } | null>(null);
   const [savingAccess, setSavingAccess] = useState(false);
   const [savingAttendance, setSavingAttendance] = useState(false);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [creatingSession, setCreatingSession] = useState(false);
+
+  useEffect(() => { if (paramTab) setTab(parseTab(paramTab)); }, [paramTab]);
+
+  const selectedAssessment = assessments.find((item) => item.id === selectedAssessmentId) ?? assessments[0];
+  const selectedSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
 
   useEffect(() => {
-    if (paramTab) setTab(parseTab(paramTab));
-  }, [paramTab]);
+    if (!activeAccount || !selectedSessionId) return;
+    let cancelled = false;
+    void request<{ items: Array<{ enrollmentId: string; status: "present" | "late" | "absent" | "excused" | null }> }>(activeAccount.user.id, `/attendance/sessions/${selectedSessionId}`)
+      .then((data) => {
+        if (cancelled) return;
+        const map: Record<string, AttendanceStatus> = {};
+        for (const item of data.items) {
+          if (item.status) map[item.enrollmentId] = (item.status.charAt(0).toUpperCase() + item.status.slice(1)) as AttendanceStatus;
+        }
+        setAttendance(map);
+      })
+      .catch((error) => { if (!cancelled) setNotice({ text: error instanceof Error ? error.message : "Could not load session.", tone: "neutral" }); });
+    return () => { cancelled = true; };
+  }, [activeAccount, request, selectedSessionId]);
 
-  const selectedAssessment =
-    assessments.find((item) => item.id === selectedAssessmentId) ??
-    assessments[0];
+  const presentCount = enrollments.filter((e) => attendance[e.id] === "Present").length;
+  const lateCount = enrollments.filter((e) => attendance[e.id] === "Late").length;
+  const absentCount = enrollments.filter((e) => attendance[e.id] === "Absent").length;
+  const excusedCount = enrollments.filter((e) => attendance[e.id] === "Excused").length;
 
-  const statusFor = (studentId: string, fallback: AttendanceStatus) =>
-    attendance[studentId] ?? fallback;
-
-  const presentCount = teacherAttendance.filter(
-    (entry) => statusFor(entry.studentId, entry.status) === "Present",
-  ).length;
-  const lateCount = teacherAttendance.filter(
-    (entry) => statusFor(entry.studentId, entry.status) === "Late",
-  ).length;
-  const absentCount = teacherAttendance.filter(
-    (entry) => statusFor(entry.studentId, entry.status) === "Absent",
-  ).length;
-
-  const cycleAttendance = (studentId: string, currentStatus: AttendanceStatus) => {
-    const current = attendance[studentId] ?? currentStatus;
-    const next =
-      attendanceStatuses[
-        (attendanceStatuses.indexOf(current) + 1) % attendanceStatuses.length
-      ];
-    setAttendance((prev) => ({ ...prev, [studentId]: next }));
+  const cycleAttendance = (enrollmentId: string) => {
+    const current = attendance[enrollmentId];
+    if (!current) { setAttendance((prev) => ({ ...prev, [enrollmentId]: "Present" })); return; }
+    const next = attendanceStatuses[(attendanceStatuses.indexOf(current) + 1) % attendanceStatuses.length];
+    setAttendance((prev) => ({ ...prev, [enrollmentId]: next }));
     setNotice(null);
   };
 
@@ -184,109 +178,48 @@ function TeacherSubjectContent({
   };
 
   const saveAttendance = async () => {
-    if (!activeAccount || savingAttendance || !teacherAttendance.length) return;
+    if (!activeAccount || savingAttendance) return;
+    const records = enrollments.map((enrollment) => {
+      const status = attendance[enrollment.id];
+      if (!status) return null;
+      return { enrollmentId: enrollment.id, status: status.toLowerCase() as "present" | "late" | "absent" | "excused" };
+    });
+    if (records.some((r) => r === null)) {
+      setNotice({ text: "Mark every student before saving.", tone: "neutral" });
+      return;
+    }
     setSavingAttendance(true);
     setNotice(null);
     try {
-      const records = teacherAttendance
-        .map((entry) => {
-          const enrollment = enrollments.find(
-            (item) => item.studentId === entry.studentId,
-          );
-          if (!enrollment) return null;
-          const status = statusFor(entry.studentId, entry.status);
-          return {
-            enrollmentId: enrollment.id,
-            status: status.toLowerCase() as "present" | "late" | "absent",
-          };
-        })
-        .filter(
-          (
-            record,
-          ): record is {
-            enrollmentId: string;
-            status: "present" | "late" | "absent";
-          } => record !== null,
-        );
-      if (sessionInfo) {
-        await request(
-          activeAccount.user.id,
-          `/attendance/sessions/${sessionInfo.id}`,
-          {
-            method: "PUT",
-            body: { topic: sessionInfo.topic, records },
-          },
-        );
+      if (selectedSession) {
+        await request(activeAccount.user.id, `/attendance/sessions/${selectedSession.id}`, { method: "PUT", body: { topic: selectedSession.topic, records } });
+        setNotice({ text: `Attendance saved for Session ${selectedSession.sessionNumber}.`, tone: "success" });
       } else {
-        await request(
-          activeAccount.user.id,
-          `/instances/${subject.id}/attendance/sessions`,
-          {
-            method: "POST",
-            body: {
-              sessionDate: new Date().toISOString().slice(0, 10),
-              topic: "Class session",
-              records,
-            },
-          },
-        );
+        const now = new Date();
+        const sessionDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        await request(activeAccount.user.id, `/instances/${subject.id}/attendance/sessions`, { method: "POST", body: { sessionDate, topic: "Class session", records } });
+        setNotice({ text: "Attendance saved.", tone: "success" });
+        setCreatingSession(false);
       }
       await reload();
-      setNotice({
-        text: sessionInfo
-          ? `Attendance saved for Session ${sessionInfo.sessionNumber}.`
-          : "Attendance saved for a new session.",
-        tone: "success",
-      });
+      setSelectedSessionId(null);
     } catch (error) {
-      setNotice({
-        text:
-          error instanceof Error ? error.message : "Could not save attendance.",
-        tone: "neutral",
-      });
+      setNotice({ text: error instanceof Error ? error.message : "Could not save attendance.", tone: "neutral" });
     } finally {
       setSavingAttendance(false);
     }
   };
 
   const openPlusAction = () => {
-    if (tab === "Grades") {
-      router.push(`/teacher/grade-select/${subject.id}`);
-      return;
-    }
-    if (tab === "Content") {
-      router.push(`/teacher/upload/${subject.id}/notes`);
-      return;
-    }
-    setNotice({
-      text: "New attendance session ready — review and save attendance.",
-      tone: "neutral",
-    });
+    if (tab === "Grades") { router.push(`/teacher/grade-select/${subject.id}`); return; }
+    if (tab === "Content") { router.push(`/teacher/upload/${subject.id}/notes`); return; }
+    setCreatingSession(true); setSelectedSessionId(null); setAttendance({}); setNotice({ text: "Mark each student, then save.", tone: "neutral" });
   };
 
-  const openMaterial = (
-    type: "notes" | "assignment" | "announcement",
-    assignmentId?: string,
-  ) => {
-    if (type === "assignment") {
-      if (assignmentId) {
-        router.push(`/teacher/submissions/${subject.id}/${assignmentId}`);
-      }
-      return;
-    }
+  const openMaterial = (type: "notes" | "assignment" | "announcement", assignmentId?: string) => {
+    if (type === "assignment") { if (assignmentId) router.push(`/teacher/submissions/${subject.id}/${assignmentId}`); return; }
     router.push(`/teacher/upload/${subject.id}/${type}`);
   };
-
-  const sessionHeading = sessionInfo
-    ? `Session ${sessionInfo.sessionNumber} • ${new Date(
-        `${sessionInfo.date}T00:00:00Z`,
-      ).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC",
-      })}`
-    : "No sessions recorded yet";
 
   return (
     <Screen>
@@ -468,68 +401,58 @@ function TeacherSubjectContent({
 
       {tab === "Attendance" ? (
         <View style={styles.stack}>
-          <Button
-            label={savingAttendance ? "Saving…" : "Save Attendance"}
-            icon="checkmark-outline"
-            disabled={savingAttendance || !teacherAttendance.length}
-            onPress={() => void saveAttendance()}
-            style={styles.selfStart}
-          />
-          <View style={styles.sessionHeader}>
-            <Text style={styles.sessionHeading}>{sessionHeading}</Text>
-            <Text style={styles.sessionHint}>
-              Tap a status to cycle Present, Late, and Absent.
-            </Text>
-          </View>
-          <View style={styles.summaryBadges}>
-            <Badge label={`${presentCount} Present`} tone="success" />
-            <Badge label={`${lateCount} Late`} tone="warning" />
-            <Badge label={`${absentCount} Absent`} tone="danger" />
-          </View>
-          <View style={styles.list}>
-            {teacherAttendance.length ? (
-              teacherAttendance.map((entry) => {
-                const student = roster.find(
-                  (item) => item.id === entry.studentId,
-                );
-                if (!student) return null;
-                const status = statusFor(entry.studentId, entry.status);
-                return (
-                  <Card key={entry.studentId} style={styles.rosterCard}>
-                    <Avatar initials={student.initials} />
-                    <View style={styles.rosterCopy}>
-                      <Text style={styles.rosterName}>{student.name}</Text>
-                      <Text style={styles.rosterMeta}>
-                        {entry.overallPercent}% overall ({entry.attendedLabel})
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() =>
-                        cycleAttendance(entry.studentId, entry.status)
-                      }
-                    >
-                      <Badge
-                        label={status}
-                        tone={
-                          status === "Present"
-                            ? "success"
-                            : status === "Late"
-                              ? "warning"
-                              : "danger"
-                        }
-                      />
-                    </Pressable>
-                  </Card>
-                );
-              })
-            ) : (
-              <EmptyState
-                icon="calendar-outline"
-                title="No attendance roster"
-                message="Students will appear here once they are enrolled in this subject."
-              />
-            )}
-          </View>
+          {!creatingSession && !selectedSession ? (
+            <>
+              <Button label="Record new session" icon="add-outline" onPress={() => { setCreatingSession(true); setSelectedSessionId(null); setAttendance({}); }} style={styles.selfStart} />
+              <View style={styles.list}>
+                {sessions.length ? sessions.map((session) => (
+                  <Pressable key={session.id} onPress={() => { setCreatingSession(false); setSelectedSessionId(session.id); }}>
+                    <Card style={styles.materialCard}>
+                      <View style={styles.materialCopy}>
+                        <Text style={styles.materialTitle}>Session {session.sessionNumber} • {session.topic}</Text>
+                        <Text style={styles.materialMeta}>{new Date(`${session.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</Text>
+                      </View>
+                      <Badge label={`${session.present}P ${session.late}L ${session.absent}A ${session.excused}E`} tone="neutral" />
+                    </Card>
+                  </Pressable>
+                )) : <EmptyState icon="calendar-outline" title="No attendance sessions yet" message="Record the first session to start tracking attendance." />}
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.summaryBadges}>
+                <Button label={savingAttendance ? "Saving…" : "Save"} icon="checkmark-outline" disabled={savingAttendance} onPress={() => void saveAttendance()} />
+                <Button label="Back" variant="secondary" onPress={() => { setCreatingSession(false); setSelectedSessionId(null); }} />
+              </View>
+              <Text style={styles.sessionHeading}>{creatingSession ? "New session (today)" : `Session ${selectedSession?.sessionNumber}`}</Text>
+              <Text style={styles.sessionHint}>Tap a status to cycle Present, Late, Absent, Excused.</Text>
+              <View style={styles.summaryBadges}>
+                <Badge label={`${presentCount} Present`} tone="success" />
+                <Badge label={`${lateCount} Late`} tone="warning" />
+                <Badge label={`${absentCount} Absent`} tone="danger" />
+                <Badge label={`${excusedCount} Excused`} tone="neutral" />
+              </View>
+              <View style={styles.list}>
+                {enrollments.map((enrollment) => {
+                  const student = roster.find((item) => item.id === enrollment.studentId);
+                  if (!student) return null;
+                  const status = attendance[enrollment.id] ?? "Not recorded";
+                  return (
+                    <Card key={enrollment.id} style={styles.rosterCard}>
+                      <Avatar initials={student.initials} />
+                      <View style={styles.rosterCopy}>
+                        <Text style={styles.rosterName}>{student.name}</Text>
+                        <Text style={styles.rosterMeta}>ID #{student.directoryId}</Text>
+                      </View>
+                      <Pressable onPress={() => cycleAttendance(enrollment.id)}>
+                        <Badge label={status} tone={status === "Present" ? "success" : status === "Late" ? "warning" : status === "Absent" ? "danger" : "neutral"} />
+                      </Pressable>
+                    </Card>
+                  );
+                })}
+              </View>
+            </>
+          )}
         </View>
       ) : null}
 

@@ -39,7 +39,6 @@ export default function AdminCreateProfilePage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [department, setDepartment] = useState("");
-  const [directoryId, setDirectoryId] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [allowImmediate, setAllowImmediate] = useState(true);
@@ -134,13 +133,6 @@ export default function AdminCreateProfilePage() {
       });
       return;
     }
-    if (!directoryId.trim()) {
-      setNotice({
-        text: "Add a directory ID before creating the profile.",
-        tone: "neutral",
-      });
-      return;
-    }
     if (!password || password.length < 8) {
       setNotice({
         text: "Initial password must be at least 8 characters.",
@@ -160,7 +152,7 @@ export default function AdminCreateProfilePage() {
         profileType === "Faculty"
           ? await resolveDepartmentId(userId, department)
           : null;
-      const created = await request<{ user: { id: string } }>(userId, "/users", {
+      const created = await request<{ user: { id: string }; directoryId: string }>(userId, "/users", {
         method: "POST",
         body: {
           email: email.trim(),
@@ -168,7 +160,6 @@ export default function AdminCreateProfilePage() {
           fullName: fullName.trim(),
           role: profileType === "Faculty" ? "teacher" : "student",
           status: allowImmediate ? "active" : "closed",
-          directoryId: directoryId.trim(),
           ...(profileType === "Faculty"
             ? { departmentId }
             : { form: department.trim() || null }),
@@ -197,7 +188,7 @@ export default function AdminCreateProfilePage() {
         return;
       }
       setNotice({
-        text: `${profileType} profile created for ${fullName.trim()} with ${selectedSubjects.size} assigned ${
+        text: `${profileType} profile created for ${fullName.trim()} (ID ${created.directoryId}) with ${selectedSubjects.size} assigned ${
           selectedSubjects.size === 1 ? "subject" : "subjects"
         }.`,
         tone: "success",
@@ -278,12 +269,6 @@ export default function AdminCreateProfilePage() {
                     ? "e.g. Mathematics Dept."
                     : "e.g. Form 1"
                 }
-              />
-              <Field
-                label="Directory ID"
-                value={directoryId}
-                onChange={setDirectoryId}
-                placeholder={profileType === "Faculty" ? "FAC-108" : "STU-108"}
               />
             </div>
           </Card>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ClipboardList, FileText, Megaphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -104,7 +104,7 @@ function TeacherUploadForm({
   const navigate = useNavigate();
   const { activeAccount, request } = useAuth();
   const { reload } = useWorkspace();
-  const backTo = `/teacher/subject/${subject.id}/content`;
+  const backTo = mode === "announcement" ? `/teacher/subject/${subject.id}/announcements` : `/teacher/subject/${subject.id}/content`;
   const subjectOptions = subjects.map((option) => ({
     id: option.id,
     label: option.displayName,
@@ -119,7 +119,8 @@ function TeacherUploadForm({
   const [headline, setHeadline] = useState("");
   const [message, setMessage] = useState("");
   const [notify, setNotify] = useState(true);
-  const [attachment, setAttachment] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
@@ -140,27 +141,38 @@ function TeacherUploadForm({
         ? "Post Assignment"
         : "Post Announcement";
 
-  const defaultAttachment =
-    mode === "notes"
-      ? "Chapter_5_Series_Notes.pdf"
-      : "Problem_Set_6_Series.pdf";
-
-  const registerFile = async (
-    fileName: string,
+  const uploadFile = async (
+    file: File,
     purpose: "material" | "assignment_attachment",
   ) => {
     if (!activeAccount) throw new Error("Please sign in again.");
-    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const signed = await request<{ bucket: string; objectPath: string; token: string; signedUrl: string }>(
+      activeAccount.user.id,
+      "/files/upload-url",
+      {
+        method: "POST",
+        body: { fileName: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size, purpose },
+      },
+    );
+    const uploadResponse = await fetch(signed.signedUrl, {
+      method: "PUT",
+      headers: { "content-type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!uploadResponse.ok) {
+      throw new Error("Could not upload the file to storage.");
+    }
     const data = await request<{ file: { id: string } }>(
       activeAccount.user.id,
       "/files",
       {
         method: "POST",
         body: {
-          objectPath: `local/${activeAccount.user.id}/${Date.now()}-${safeName}`,
-          originalName: fileName,
-          mimeType: "application/pdf",
-          sizeBytes: 1_400_000,
+          bucket: signed.bucket,
+          objectPath: signed.objectPath,
+          originalName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
           purpose,
         },
       },
@@ -183,9 +195,7 @@ function TeacherUploadForm({
       setSaving(true);
       setNotice(null);
       try {
-        const fileId = attachment
-          ? await registerFile(attachment, "material")
-          : null;
+        const fileId = attachment ? await uploadFile(attachment, "material") : null;
         await request(userId, `/instances/${subject.id}/materials`, {
           method: "POST",
           body: {
@@ -244,9 +254,7 @@ function TeacherUploadForm({
       setSaving(true);
       setNotice(null);
       try {
-        const attachmentFileId = attachment
-          ? await registerFile(attachment, "assignment_attachment")
-          : null;
+        const attachmentFileId = attachment ? await uploadFile(attachment, "assignment_attachment") : null;
         await request(userId, `/instances/${subject.id}/assessments`, {
           method: "POST",
           body: {
@@ -379,8 +387,11 @@ function TeacherUploadForm({
               <FileDropzone
                 title="Drop PDF or document here"
                 hint="PDF, DOCX, or slides up to 25 MB"
-                fileName={attachment}
-                onBrowse={() => setAttachment(defaultAttachment)}
+                fileName={attachment?.name ?? null}
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip"
+                inputRef={fileInputRef}
+                onBrowse={() => fileInputRef.current?.click()}
+                onFileChange={(file) => setAttachment(file)}
               />
             </div>
           </>
@@ -420,8 +431,11 @@ function TeacherUploadForm({
               <FileDropzone
                 title="Drop worksheet or PDF here"
                 hint="PDF, DOCX, or ZIP up to 25 MB"
-                fileName={attachment}
-                onBrowse={() => setAttachment(defaultAttachment)}
+                fileName={attachment?.name ?? null}
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip"
+                inputRef={fileInputRef}
+                onBrowse={() => fileInputRef.current?.click()}
+                onFileChange={(file) => setAttachment(file)}
               />
             </div>
           </>

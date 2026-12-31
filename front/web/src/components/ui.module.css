@@ -47,8 +47,8 @@
 }
 
 .badge_neutral {
-  background: var(--surface-muted);
-  color: var(--muted);
+  background: #e7eaee;
+  color: #374151;
 }
 
 .badge_success {

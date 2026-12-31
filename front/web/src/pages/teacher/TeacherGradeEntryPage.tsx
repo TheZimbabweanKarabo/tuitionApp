@@ -33,7 +33,7 @@ export default function TeacherGradeEntryPage() {
     (item) => item.id === params.assessmentId,
   );
   const roster = subject
-    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    ? ((snapshot.studentRosterBySubject ?? {})[subject.id] ?? [])
     : [];
 
   if (!subject || !assessment) {
@@ -75,7 +75,7 @@ function TeacherGradeEntryContent({
   const snapshot = useWorkspaceSnapshot();
   const { activeAccount, request } = useAuth();
   const { reload } = useWorkspace();
-  const enrollments = snapshot.enrollmentsBySubject[subject.id] ?? [];
+  const enrollments = (snapshot.enrollmentsBySubject ?? {})[subject.id] ?? [];
 
   const initialScores: Record<string, number | null> = Object.fromEntries(
     roster.map((student) => [student.id, assessment.scores[student.id] ?? null]),

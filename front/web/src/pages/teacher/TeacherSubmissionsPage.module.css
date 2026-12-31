@@ -50,3 +50,46 @@
 .pending:hover {
   color: var(--text);
 }
+
+.manageCard {
+  --card-pad: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.manageCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.manageTitle {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.manageMeta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.manageActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dateInput {
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--paper);
+}

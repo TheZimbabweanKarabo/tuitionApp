@@ -8,6 +8,27 @@
       "when": 1797261113342,
       "tag": "0000_burly_rafael_vega",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0001_attendance_excused",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798000001000,
+      "tag": "0002_directory_id_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798000002000,
+      "tag": "0003_student_subject_comments",
+      "breakpoints": true
     }
   ]
 }

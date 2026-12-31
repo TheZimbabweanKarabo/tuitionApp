@@ -77,6 +77,11 @@ export default function StudentGradesPage() {
                 <p className={styles.subjectMeta}>
                   {subject.teacher} • {subject.studentAttendance ?? 0}% attendance
                 </p>
+                {subject.studentTeacherComment ? (
+                  <p className={styles.comment}>
+                    <span className={styles.commentLabel}>Teacher comment:</span> {subject.studentTeacherComment}
+                  </p>
+                ) : null}
               </div>
               <div className={styles.scoreBlock}>
                 <span className={styles.score}>

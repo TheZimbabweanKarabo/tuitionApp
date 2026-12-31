@@ -59,7 +59,7 @@ export default function TeacherSubmissionPage() {
   const studentId = params.studentId ?? "";
   const detail = snapshot.assignmentDetails[assignmentId];
   const roster = subject
-    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    ? ((snapshot.studentRosterBySubject ?? {})[subject.id] ?? [])
     : [];
   const student = roster.find((item) => item.id === studentId);
   const entry = (snapshot.submissionRoster[assignmentId] ?? []).find(

@@ -104,3 +104,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.comment {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4b5565;
+}
+
+.commentLabel {
+  font-weight: 700;
+  color: var(--text);
+}

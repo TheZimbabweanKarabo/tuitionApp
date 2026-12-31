@@ -486,11 +486,17 @@ export function FileDropzone({
   hint,
   fileName,
   onBrowse,
+  accept,
+  inputRef,
+  onFileChange,
 }: {
   title: string;
   hint: string;
   fileName: string | null;
   onBrowse: () => void;
+  accept?: string;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  onFileChange?: (file: File | null) => void;
 }) {
   return (
     <div
@@ -499,6 +505,13 @@ export function FileDropzone({
       role="group"
       aria-label="File upload"
     >
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        style={{ display: "none" }}
+        onChange={(event) => onFileChange?.(event.target.files?.[0] ?? null)}
+      />
       <span className={styles.dropzoneIcon}>
         <UploadCloud size={22} strokeWidth={2} />
       </span>

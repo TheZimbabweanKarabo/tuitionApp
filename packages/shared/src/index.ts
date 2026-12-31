@@ -52,6 +52,7 @@ export interface SubjectInstance {
   studentGrade?: number;
   studentLetter?: string;
   studentAttendance?: number;
+  studentTeacherComment?: string | null;
 }
 
 export interface MaterialNote {
@@ -61,6 +62,7 @@ export interface MaterialNote {
   fileType: string;
   size: string;
   uploadedLabel: string;
+  fileId?: string | null;
 }
 
 export interface StudentAssessment {
@@ -88,17 +90,20 @@ export interface TeacherAssessment {
   scores: Record<string, number | null>;
 }
 
+export type AttendanceStatus = "Present" | "Absent" | "Late" | "Excused";
+export type AttendanceRecordStatus = AttendanceStatus | "Not recorded";
+
 export interface AttendanceLogEntry {
   id: string;
   sessionNumber: number;
   topic: string;
   dateLabel: string;
-  status: "Present" | "Absent" | "Late";
+  status: AttendanceRecordStatus;
 }
 
 export interface TeacherAttendanceEntry {
   studentId: string;
-  status: "Present" | "Absent" | "Late";
+  status: AttendanceRecordStatus;
   overallPercent: number;
   attendedLabel: string;
 }
@@ -128,6 +133,7 @@ export interface AssignmentDetail {
   attachmentMeta: string;
   attachmentOwner: string;
   attachmentSize: string;
+  attachmentFileId?: string | null;
 }
 
 export type DueCountdownStatus = "upcoming" | "due" | "overdue" | "unavailable";
@@ -268,6 +274,9 @@ export interface TeacherMaterial {
   actionLabel: string;
   tone: SubjectColor;
   assignmentId?: string;
+  fileId?: string;
+  body?: string;
+  createdAt?: string;
 }
 
 export interface AttendanceSummary {
@@ -275,6 +284,7 @@ export interface AttendanceSummary {
   present: number;
   late: number;
   absent: number;
+  excused: number;
   attendedSessions: number;
   percent: number;
 }
@@ -284,11 +294,36 @@ export interface AttendanceSessionInfo {
   date: string;
   sessionNumber: number;
   topic: string;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  unrecorded: number;
+  recordedCount: number;
+  totalStudents: number;
 }
 
 export interface EnrollmentRef {
   id: string;
   studentId: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  body: string;
+  audience: "all" | "students" | "teachers";
+  createdAt: string;
+}
+
+export interface SubjectComment {
+  enrollmentId: string;
+  studentId: string;
+  studentName: string;
+  directoryId: string;
+  comment: string | null;
+  authorName: string | null;
+  updatedAt: string | null;
 }
 
 export interface WorkspaceSnapshot {
@@ -303,12 +338,11 @@ export interface WorkspaceSnapshot {
   studentAssessmentsBySubject: Record<string, StudentAssessment[]>;
   attendanceBySubject: Record<string, AttendanceLogEntry[]>;
   attendanceSummaryBySubject: Record<string, AttendanceSummary>;
-  attendanceSessionBySubject: Record<string, AttendanceSessionInfo>;
+  attendanceSessionsBySubject: Record<string, AttendanceSessionInfo[]>;
   assignmentsBySubject: Record<string, AssignmentItem[]>;
   allAssignments: AssignmentItem[];
   assignmentDetails: Record<string, AssignmentDetail>;
   teacherAssessments: TeacherAssessment[];
-  teacherAttendanceBySubject: Record<string, TeacherAttendanceEntry[]>;
   teacherMaterialsBySubject: Record<string, TeacherMaterial[]>;
   teacherHomeActivity: TeacherActivityItem[];
   studentHomeActivities: StudentActivityItem[];
@@ -318,6 +352,8 @@ export interface WorkspaceSnapshot {
   studentDirectory: StudentRosterPerson[];
   studentRosterBySubject: Record<string, StudentRosterPerson[]>;
   enrollmentsBySubject: Record<string, EnrollmentRef[]>;
+  announcementsBySubject: Record<string, AnnouncementItem[]>;
+  subjectCommentsBySubject: Record<string, SubjectComment[]>;
 }
 
 export function letterForScore(score: number, maxScore: number): string {

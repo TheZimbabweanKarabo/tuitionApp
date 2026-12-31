@@ -18,7 +18,7 @@ export const subjectInstanceStatusEnum = pgEnum("subject_instance_status", ["ope
 export const enrollmentStatusEnum = pgEnum("enrollment_status", ["active", "withdrawn", "completed"]);
 export const assignmentStatusEnum = pgEnum("assignment_submission_status", ["submitted", "late", "graded"]);
 export const assessmentTypeEnum = pgEnum("assessment_type", ["exam", "quiz", "assignment", "other"]);
-export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "late", "absent"]);
+export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "late", "absent", "excused"]);
 export const materialTypeEnum = pgEnum("material_type", ["note", "resource"]);
 export const filePurposeEnum = pgEnum("file_purpose", ["material", "assignment_attachment", "submission", "avatar", "other"]);
 export const announcementAudienceEnum = pgEnum("announcement_audience", ["all", "students", "teachers"]);
@@ -46,6 +46,12 @@ export const departments = pgTable("departments", {
   code: varchar("code", { length: 30 }).notNull().unique(),
   description: text("description"),
   ...timestamps
+});
+
+export const directoryIds = pgTable("directory_ids", {
+  id: varchar("id", { length: 50 }).primaryKey(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
 export const adminProfiles = pgTable("admin_profiles", {
@@ -131,6 +137,9 @@ export const enrollments = pgTable("enrollments", {
   studentId: uuid("student_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   status: enrollmentStatusEnum("status").notNull().default("active"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
+  teacherComment: text("teacher_comment"),
+  teacherCommentAuthorUserId: uuid("teacher_comment_author_user_id").references(() => users.id, { onDelete: "set null" }),
+  teacherCommentUpdatedAt: timestamp("teacher_comment_updated_at", { withTimezone: true }),
   ...timestamps
 }, (t) => [
   uniqueIndex("enrollments_instance_student_uq").on(t.instanceId, t.studentId)

@@ -85,8 +85,9 @@ dashboardRouter.get("/dashboard", asyncHandler(async (req, res) => {
       const recs = await db.select().from(attendanceRecords).where(inArray(attendanceRecords.sessionId, sessionIds));
       const mineRecs = recs.filter((r) => r.enrollmentId === row.enrollment.id);
       if (mineRecs.length) {
+        const counted = mineRecs.filter((r) => r.status !== "excused").length;
         const score = mineRecs.filter(r => r.status === "present").length + mineRecs.filter(r => r.status === "late").length * 0.5;
-        attendancePercents.push((score / mineRecs.length) * 100);
+        if (counted) attendancePercents.push((score / counted) * 100);
       }
     }
   }

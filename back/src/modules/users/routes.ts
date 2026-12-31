@@ -1,9 +1,10 @@
 import { Router } from "express";
+import { randomInt } from "node:crypto";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { param } from "../../lib/params.js";
 import { db } from "../../db/index.js";
-import { adminProfiles, enrollments, instanceTeachers, sessions, studentProfiles, subjectInstances, teacherProfiles, users } from "../../db/schema/index.js";
+import { adminProfiles, directoryIds, enrollments, instanceTeachers, sessions, studentProfiles, subjectInstances, teacherProfiles, users } from "../../db/schema/index.js";
 import { asyncHandler } from "../../lib/async-handler.js";
 import { badRequest, conflict, notFound } from "../../lib/errors.js";
 import { hashPassword } from "../../lib/password.js";
@@ -13,13 +14,36 @@ import { logActivity } from "../../lib/activity.js";
 export const usersRouter = Router();
 usersRouter.use(requireAuth, requireRole("admin"));
 
+const DIRECTORY_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const DIRECTORY_ID_LENGTH = 5;
+
+function generateDirectoryId() {
+  let value = "";
+  for (let i = 0; i < DIRECTORY_ID_LENGTH; i += 1) {
+    value += DIRECTORY_ID_ALPHABET[randomInt(DIRECTORY_ID_ALPHABET.length)];
+  }
+  return value;
+}
+
+async function reserveDirectoryId(tx: Pick<typeof db, "insert">, ownerUserId: string) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const id = generateDirectoryId();
+    const [row] = await tx
+      .insert(directoryIds)
+      .values({ id, ownerUserId })
+      .onConflictDoNothing({ target: directoryIds.id })
+      .returning({ id: directoryIds.id });
+    if (row) return row.id;
+  }
+  throw conflict("Could not generate a unique ID. Please try again.");
+}
+
 const createUserSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   fullName: z.string().min(1),
   role: z.enum(["admin", "teacher", "student"]),
   status: z.enum(["active", "closed", "archived"]).default("active"),
-  directoryId: z.string().min(1),
   departmentId: z.string().uuid().optional().nullable(),
   gradeLevel: z.string().optional().nullable(),
   form: z.string().optional().nullable(),
@@ -52,18 +76,19 @@ usersRouter.post("/", asyncHandler(async (req, res) => {
       role: input.role,
       status: input.status
     }).returning();
+    const directoryId = await reserveDirectoryId(tx, user.id);
     if (input.role === "admin") {
-      await tx.insert(adminProfiles).values({ userId: user.id, directoryId: input.directoryId, title: input.title ?? null });
+      await tx.insert(adminProfiles).values({ userId: user.id, directoryId, title: input.title ?? null });
     } else if (input.role === "teacher") {
-      await tx.insert(teacherProfiles).values({ userId: user.id, directoryId: input.directoryId, departmentId: input.departmentId ?? null });
+      await tx.insert(teacherProfiles).values({ userId: user.id, directoryId, departmentId: input.departmentId ?? null });
     } else {
-      await tx.insert(studentProfiles).values({ userId: user.id, directoryId: input.directoryId, gradeLevel: input.gradeLevel ?? null, form: input.form ?? null });
+      await tx.insert(studentProfiles).values({ userId: user.id, directoryId, gradeLevel: input.gradeLevel ?? null, form: input.form ?? null });
     }
-    return user;
+    return { user, directoryId };
   });
-  await logActivity({ actorUserId: req.auth!.id, action: "user.created", entityType: "user", entityId: result.id, summary: `Created ${result.role} account ${result.fullName}` });
-  const { passwordHash, ...safe } = result;
-  res.status(201).json({ user: safe });
+  await logActivity({ actorUserId: req.auth!.id, action: "user.created", entityType: "user", entityId: result.user.id, summary: `Created ${result.user.role} account ${result.user.fullName} (${result.directoryId})` });
+  const { passwordHash, ...safe } = result.user;
+  res.status(201).json({ user: safe, directoryId: result.directoryId });
 }));
 
 usersRouter.get("/:id", asyncHandler(async (req, res) => {
@@ -89,11 +114,11 @@ usersRouter.patch("/:id", asyncHandler(async (req, res) => {
     await tx.update(users).set(patch).where(eq(users.id, existing.id));
 
     if (existing.role === "admin") {
-      await tx.update(adminProfiles).set({ directoryId: input.directoryId ?? undefined, title: input.title ?? undefined, updatedAt: new Date() }).where(eq(adminProfiles.userId, existing.id));
+      await tx.update(adminProfiles).set({ title: input.title ?? undefined, updatedAt: new Date() }).where(eq(adminProfiles.userId, existing.id));
     } else if (existing.role === "teacher") {
-      await tx.update(teacherProfiles).set({ directoryId: input.directoryId ?? undefined, departmentId: input.departmentId === undefined ? undefined : input.departmentId, updatedAt: new Date() }).where(eq(teacherProfiles.userId, existing.id));
+      await tx.update(teacherProfiles).set({ departmentId: input.departmentId === undefined ? undefined : input.departmentId, updatedAt: new Date() }).where(eq(teacherProfiles.userId, existing.id));
     } else {
-      await tx.update(studentProfiles).set({ directoryId: input.directoryId ?? undefined, gradeLevel: input.gradeLevel ?? undefined, form: input.form ?? undefined, updatedAt: new Date() }).where(eq(studentProfiles.userId, existing.id));
+      await tx.update(studentProfiles).set({ gradeLevel: input.gradeLevel ?? undefined, form: input.form ?? undefined, updatedAt: new Date() }).where(eq(studentProfiles.userId, existing.id));
     }
 
     if (input.status && input.status !== "active") {

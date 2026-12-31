@@ -14,8 +14,14 @@ export const announcementsRouter = Router();
 announcementsRouter.use(requireAuth);
 
 announcementsRouter.get("/instances/:id/announcements", asyncHandler(async (req, res) => {
-  await assertCanViewInstance(param(req.params.id), req.auth!);
-  const items = await db.select().from(announcements).where(eq(announcements.instanceId, param(req.params.id))).orderBy(desc(announcements.createdAt));
+  const { instance } = await assertCanViewInstance(param(req.params.id), req.auth!);
+  const audienceFilter = req.auth!.role === "student"
+    ? inArray(announcements.audience, ["all", "students"])
+    : undefined;
+  const where = audienceFilter
+    ? and(eq(announcements.instanceId, instance.id), audienceFilter)
+    : eq(announcements.instanceId, instance.id);
+  const items = await db.select().from(announcements).where(where).orderBy(desc(announcements.createdAt));
   res.json({ items });
 }));
 

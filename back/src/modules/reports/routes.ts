@@ -33,8 +33,10 @@ reportsRouter.get("/me/grades-report", asyncHandler(async (req, res) => {
     const myRecords = records.filter((r) => r.enrollmentId === row.enrollment.id);
     const present = myRecords.filter((r) => r.status === "present").length;
     const late = myRecords.filter((r) => r.status === "late").length;
+    const excused = myRecords.filter((r) => r.status === "excused").length;
     const total = myRecords.length;
-    const attendancePercent = total ? Math.round(((present + late * 0.5) / total) * 10000) / 100 : null;
+    const counted = present + late + myRecords.filter((r) => r.status === "absent").length;
+    const attendancePercent = counted ? Math.round(((present + late * 0.5) / counted) * 10000) / 100 : null;
 
     subjects.push({
       instanceId: row.instance.id,
@@ -44,7 +46,7 @@ reportsRouter.get("/me/grades-report", asyncHandler(async (req, res) => {
       academicYear: row.instance.academicYear,
       averagePercent: mine?.averagePercent ?? null,
       attendancePercent,
-      attendance: { present, late, absent: myRecords.filter((r) => r.status === "absent").length, total }
+      attendance: { present, late, excused, absent: myRecords.filter((r) => r.status === "absent").length, total }
     });
   }
 
