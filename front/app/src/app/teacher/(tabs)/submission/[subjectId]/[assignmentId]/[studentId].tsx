@@ -55,6 +55,7 @@ const calculusPreview = [
 
 export default function TeacherSubmissionDetailScreen() {
   const snapshot = useWorkspaceSnapshot();
+  const { activeAccount, request } = useAuth();
   const params = useLocalSearchParams<{
     subjectId: string;
     assignmentId: string;
@@ -66,7 +67,7 @@ export default function TeacherSubmissionDetailScreen() {
   const subject = snapshot.subjects.find((item) => item.id === subjectId);
   const detail = snapshot.assignmentDetails[assignmentId];
   const roster = subject
-    ? (snapshot.studentRosterBySubject[subject.id] ?? [])
+    ? ((snapshot.studentRosterBySubject ?? {})[subject.id] ?? [])
     : [];
   const student = roster.find((item) => item.id === studentId);
   const entry = (snapshot.submissionRoster[assignmentId] ?? []).find(
@@ -136,11 +137,18 @@ export default function TeacherSubmissionDetailScreen() {
               icon="download-outline"
               variant="secondary"
               size="sm"
-              onPress={() =>
-                setNotice(
-                  `Downloading ${entry.fileName} (${entry.fileSize})...`,
-                )
-              }
+              onPress={async () => {
+                if (!activeAccount || !entry.fileId) {
+                  setNotice("This submission file is not available for download.");
+                  return;
+                }
+                try {
+                  const data = await request<{ url: string }>(activeAccount.user.id, `/files/${entry.fileId}/download`);
+                  await Linking.openURL(data.url);
+                } catch (error) {
+                  setNotice(error instanceof Error ? error.message : "Could not download submission.");
+                }
+              }}
               style={styles.downloadButton}
             />
           </Card>
