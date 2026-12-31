@@ -195,13 +195,16 @@ export default function StudentAssignmentScreen() {
             size="sm"
             variant="secondary"
             icon="download-outline"
-            disabled={locked}
-            onPress={() =>
-              setNotice({
-                text: `Downloading ${detail.attachmentName} (${detail.attachmentSize})...`,
-                tone: "success",
-              })
-            }
+            disabled={locked || !detail.attachmentFileId}
+            onPress={async () => {
+              if (!detail.attachmentFileId) return;
+              try {
+                const data = await request<{ url: string }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
+                await Linking.openURL(data.url);
+              } catch (error) {
+                setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
+              }
+            }}
           />
         </Card>
       </Card>
