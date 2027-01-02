@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
 import { DueCountdown } from "../../components/DueCountdown";
@@ -41,14 +41,13 @@ export default function StudentAssignmentPage() {
   const initiallySubmitted = assignment?.status === "submitted";
 
   const [submitted, setSubmitted] = useState(initiallySubmitted);
-  const [selectedFile, setSelectedFile] = useState<string | null>(
-    initiallySubmitted ? (existingSubmission?.fileName ?? null) : null,
-  );
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<{
     text: string;
     tone: "success" | "neutral";
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!detail || !subject || !activeAccount) {
     return (
@@ -69,7 +68,7 @@ export default function StudentAssignmentPage() {
 
   const locked = subject.status === "locked";
   const tone = subjectTones[subject.color];
-  const defaultFileName = `${detail.title.replace(/\s+/g, "_")}_${snapshot.account.fullName.replace(/\s+/g, "_")}.pdf`;
+  const displayedFileName = selectedFile?.name ?? (initiallySubmitted ? (existingSubmission?.fileName ?? null) : null);
 
   const statusLabel =
     assignment?.status === "submitted"
@@ -92,8 +91,57 @@ export default function StudentAssignmentPage() {
       });
       return;
     }
-    setSelectedFile(selectedFile ?? defaultFileName);
+    fileInputRef.current?.click();
+  };
+
+  const onFileChange = (file: File | null) => {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      setNotice({ text: "File must be 25 MB or smaller.", tone: "neutral" });
+      return;
+    }
+    setSelectedFile(file);
     setNotice(null);
+  };
+
+  const uploadSubmissionFile = async (file: File) => {
+    const signed = await request<{ bucket: string; objectPath: string; token: string; signedUrl: string }>(
+      activeAccount.user.id,
+      "/files/upload-url",
+      {
+        method: "POST",
+        body: {
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+          purpose: "submission",
+        },
+      },
+    );
+    const uploadResponse = await fetch(signed.signedUrl, {
+      method: "PUT",
+      headers: { "content-type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!uploadResponse.ok) {
+      throw new Error("Could not upload the file to storage.");
+    }
+    const data = await request<{ file: { id: string } }>(
+      activeAccount.user.id,
+      "/files",
+      {
+        method: "POST",
+        body: {
+          bucket: signed.bucket,
+          objectPath: signed.objectPath,
+          originalName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+          purpose: "submission",
+        },
+      },
+    );
+    return data.file.id;
   };
 
   const submit = async () => {
@@ -106,7 +154,7 @@ export default function StudentAssignmentPage() {
     }
     if (!selectedFile) {
       setNotice({
-        text: "Browse a PDF solution before submitting the assignment.",
+        text: "Choose a file before submitting the assignment.",
         tone: "neutral",
       });
       return;
@@ -114,33 +162,20 @@ export default function StudentAssignmentPage() {
     setSaving(true);
     setNotice(null);
     try {
-      const registered = await request<{ file: { id: string } }>(
-        activeAccount.user.id,
-        "/files",
-        {
-          method: "POST",
-          body: {
-            objectPath: `submissions/${activeAccount.user.id}/${Date.now()}-${selectedFile.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
-            originalName: selectedFile,
-            mimeType: selectedFile.toLowerCase().endsWith(".pdf")
-              ? "application/pdf"
-              : "application/octet-stream",
-            sizeBytes: 1024 * 1024,
-            purpose: "submission",
-          },
-        },
-      );
+      const fileId = await uploadSubmissionFile(selectedFile);
       await request(activeAccount.user.id, `/assignments/${assignmentId}/submit`, {
         method: "POST",
-        body: { fileId: registered.file.id },
+        body: { fileId },
       });
+      const wasSubmitted = submitted;
       setSubmitted(true);
       setNotice({
-        text: submitted
+        text: wasSubmitted
           ? `Submission updated for "${detail.title}".`
           : `"${detail.title}" submitted successfully.`,
         tone: "success",
       });
+      setSelectedFile(null);
       await reload();
     } catch (error) {
       setNotice({
@@ -225,8 +260,11 @@ export default function StudentAssignmentPage() {
           <FileDropzone
             title="Drop your PDF solution here"
             hint="PDF or scanned images up to 25 MB"
-            fileName={selectedFile}
+            fileName={displayedFileName}
+            accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+            inputRef={fileInputRef}
             onBrowse={browseFile}
+            onFileChange={onFileChange}
           />
           <Button
             label={

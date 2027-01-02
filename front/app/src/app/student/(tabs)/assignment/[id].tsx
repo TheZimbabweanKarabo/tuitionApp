@@ -1,7 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+
+type PickedFile = { name: string; uri: string; mimeType: string; size: number };
 import {
   Badge,
   Button,
@@ -45,9 +48,7 @@ export default function StudentAssignmentScreen() {
   const initiallySubmitted = assignment?.status === "submitted";
   const goBack = useGoBack("/student/agenda");
 
-  const [selectedFile, setSelectedFile] = useState<string | null>(
-    initiallySubmitted ? (existingSubmission?.fileName ?? null) : null,
-  );
+  const [selectedFile, setSelectedFile] = useState<PickedFile | null>(null);
   const [submitted, setSubmitted] = useState(initiallySubmitted);
   const [notice, setNotice] = useState<{
     text: string;
@@ -73,7 +74,7 @@ export default function StudentAssignmentScreen() {
   }
 
   const locked = subject.status === "locked";
-  const defaultFileName = `${detail.title.replace(/\s+/g, "_")}_${snapshot.account.fullName.replace(/\s+/g, "_")}.pdf`;
+  const displayedFileName = selectedFile?.name ?? (initiallySubmitted ? (existingSubmission?.fileName ?? null) : null);
   const statusLabel = submitted ? "Submitted" : detail.statusLabel || "Pending";
   const statusTone = submitted
     ? "success"
@@ -81,7 +82,7 @@ export default function StudentAssignmentScreen() {
       ? "danger"
       : "warning";
 
-  const browseFile = () => {
+  const browseFile = async () => {
     if (locked) {
       setNotice({
         text: "This subject is locked. File uploads are disabled.",
@@ -89,8 +90,62 @@ export default function StudentAssignmentScreen() {
       });
       return;
     }
-    setSelectedFile(selectedFile ?? defaultFileName);
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    const next: PickedFile = {
+      name: asset.name,
+      uri: asset.uri,
+      mimeType: asset.mimeType ?? "application/octet-stream",
+      size: asset.size ?? 0,
+    };
+    if (next.size > 25 * 1024 * 1024) {
+      setNotice({ text: "File must be 25 MB or smaller.", tone: "neutral" });
+      return;
+    }
+    setSelectedFile(next);
     setNotice(null);
+  };
+
+  const uploadSubmissionFile = async (file: PickedFile) => {
+    const signed = await request<{ bucket: string; objectPath: string; token: string; signedUrl: string }>(
+      activeAccount.user.id,
+      "/files/upload-url",
+      {
+        method: "POST",
+        body: {
+          fileName: file.name,
+          mimeType: file.mimeType || "application/octet-stream",
+          sizeBytes: file.size || 1,
+          purpose: "submission",
+        },
+      },
+    );
+    const fileBody = await (await fetch(file.uri)).blob();
+    const uploadResponse = await fetch(signed.signedUrl, {
+      method: "PUT",
+      headers: { "content-type": file.mimeType || "application/octet-stream" },
+      body: fileBody,
+    });
+    if (!uploadResponse.ok) {
+      throw new Error("Could not upload the file to storage.");
+    }
+    const data = await request<{ file: { id: string } }>(
+      activeAccount.user.id,
+      "/files",
+      {
+        method: "POST",
+        body: {
+          bucket: signed.bucket,
+          objectPath: signed.objectPath,
+          originalName: file.name,
+          mimeType: file.mimeType || "application/octet-stream",
+          sizeBytes: file.size || 1,
+          purpose: "submission",
+        },
+      },
+    );
+    return data.file.id;
   };
 
   const submit = async () => {
@@ -103,7 +158,7 @@ export default function StudentAssignmentScreen() {
     }
     if (!selectedFile) {
       setNotice({
-        text: "Browse a PDF solution before submitting.",
+        text: "Choose a file before submitting.",
         tone: "neutral",
       });
       return;
@@ -112,29 +167,16 @@ export default function StudentAssignmentScreen() {
     setSaving(true);
     setNotice(null);
     try {
-      const registered = await request<{ file: { id: string } }>(
-        activeAccount.user.id,
-        "/files",
-        {
-          method: "POST",
-          body: {
-            objectPath: `submissions/${activeAccount.user.id}/${Date.now()}-${selectedFile.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
-            originalName: selectedFile,
-            mimeType: selectedFile.toLowerCase().endsWith(".pdf")
-              ? "application/pdf"
-              : "application/octet-stream",
-            sizeBytes: 1024 * 1024,
-            purpose: "submission",
-          },
-        },
-      );
+      const fileId = await uploadSubmissionFile(selectedFile);
       await request(activeAccount.user.id, `/assignments/${assignmentId}/submit`, {
         method: "POST",
-        body: { fileId: registered.file.id },
+        body: { fileId },
       });
+      const wasSubmitted = submitted;
       setSubmitted(true);
+      setSelectedFile(null);
       setNotice({
-        text: submitted
+        text: wasSubmitted
           ? `Submission updated for "${detail.title}".`
           : `"${detail.title}" submitted successfully.`,
         tone: "success",
@@ -216,7 +258,7 @@ export default function StudentAssignmentScreen() {
       <Card style={styles.submissionCard}>
         <Text style={styles.cardHeading}>Your Submission</Text>
         <Pressable
-          onPress={browseFile}
+          onPress={() => void browseFile()}
           style={({ pressed }) => [styles.dropzone, pressed && styles.pressed]}
         >
           <View style={styles.uploadCircle}>
@@ -226,10 +268,10 @@ export default function StudentAssignmentScreen() {
               color={colors.text}
             />
           </View>
-          {selectedFile ? (
+          {displayedFileName ? (
             <>
-              <Text style={styles.selectedTitle}>{selectedFile}</Text>
-              <Text style={styles.dropHint}>Ready to submit • tap to replace</Text>
+              <Text style={styles.selectedTitle}>{displayedFileName}</Text>
+              <Text style={styles.dropHint}>{selectedFile ? "Ready to submit • tap to replace" : "Submitted file • pick a new file to replace it"}</Text>
             </>
           ) : (
             <>
@@ -240,10 +282,10 @@ export default function StudentAssignmentScreen() {
             </>
           )}
           <Button
-            label={selectedFile ? "Replace File" : "Browse File"}
+            label={displayedFileName ? "Replace File" : "Browse File"}
             size="sm"
             variant="ghost"
-            onPress={browseFile}
+            onPress={() => void browseFile()}
           />
         </Pressable>
         <Button
