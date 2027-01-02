@@ -56,10 +56,11 @@ contentRouter.post("/files/upload-url", asyncHandler(async (req, res) => {
 
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const objectPath = `${input.purpose}/${req.auth!.id}/${Date.now()}-${randomUUID()}-${safeName}`;
-  const signedUrl = await createSignedUploadUrl(objectPath, input.mimeType);
+  const bucket = storageBucket;
+  const signedUrl = await createSignedUploadUrl(objectPath, input.mimeType, bucket);
 
   res.json({
-    bucket: storageBucket,
+    bucket,
     objectPath,
     signedUrl
   });
@@ -67,8 +68,10 @@ contentRouter.post("/files/upload-url", asyncHandler(async (req, res) => {
 
 contentRouter.post("/files", asyncHandler(async (req, res) => {
   const input = registerFileSchema.parse(req.body);
+  const bucket = storageBucket;
+  if (input.bucket && input.bucket !== bucket) throw badRequest("Invalid storage bucket");
   const [file] = await db.insert(storedFiles).values({
-    bucket: input.bucket ?? storageBucket,
+    bucket,
     objectPath: input.objectPath,
     originalName: input.originalName,
     mimeType: input.mimeType,
@@ -133,7 +136,7 @@ async function deleteStoredFileIfUnreferenced(fileId: string) {
   const [subRef] = await db.select({ id: assignmentSubmissions.id }).from(assignmentSubmissions).where(eq(assignmentSubmissions.fileId, fileId)).limit(1);
   if (matRef || assignRef || subRef) return;
   try {
-    await deleteStoredObject(file.objectPath);
+    await deleteStoredObject(file.objectPath, file.bucket);
   } catch (error) {
     throw badRequest(`Could not delete file from storage: ${error instanceof Error ? error.message : "unknown error"}`);
   }
@@ -142,7 +145,7 @@ async function deleteStoredFileIfUnreferenced(fileId: string) {
 
 contentRouter.get("/files/:id/download", asyncHandler(async (req, res) => {
   const { file } = await assertFileReadable(param(req.params.id), req.auth!);
-  const url = await createSignedDownloadUrl(file.objectPath, file.originalName);
+  const url = await createSignedDownloadUrl(file.objectPath, file.originalName, file.bucket);
   res.json({ url, file });
 }));
 

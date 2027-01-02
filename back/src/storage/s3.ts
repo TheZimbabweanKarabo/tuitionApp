@@ -7,7 +7,7 @@ const hasS3 =
   Boolean(env.AWS_ACCESS_KEY_ID) &&
   Boolean(env.AWS_SECRET_ACCESS_KEY);
 
-export const storageBucket = env.AWS_S3_BUCKET || "assets";
+export const storageBucket = env.AWS_S3_BUCKET || "documents";
 
 export const s3 = hasS3
   ? new S3Client({
@@ -26,21 +26,21 @@ export function requireStorage() {
   return s3;
 }
 
-export async function createSignedUploadUrl(objectPath: string, contentType: string) {
+export async function createSignedUploadUrl(objectPath: string, contentType: string, bucket = storageBucket) {
   const client = requireStorage();
   return await getSignedUrl(
     client,
-    new PutObjectCommand({ Bucket: storageBucket, Key: objectPath, ContentType: contentType }),
+    new PutObjectCommand({ Bucket: bucket, Key: objectPath, ContentType: contentType }),
     { expiresIn: 60 * 15 },
   );
 }
 
-export async function createSignedDownloadUrl(objectPath: string, downloadName: string) {
+export async function createSignedDownloadUrl(objectPath: string, downloadName: string, bucket = storageBucket) {
   const client = requireStorage();
   return await getSignedUrl(
     client,
     new GetObjectCommand({
-      Bucket: storageBucket,
+      Bucket: bucket,
       Key: objectPath,
       ResponseContentDisposition: `attachment; filename="${downloadName.replace(/[\"\n]/g, "")}"`,
     }),
@@ -48,7 +48,7 @@ export async function createSignedDownloadUrl(objectPath: string, downloadName: 
   );
 }
 
-export async function deleteStoredObject(objectPath: string) {
+export async function deleteStoredObject(objectPath: string, bucket = storageBucket) {
   const client = requireStorage();
-  await client.send(new DeleteObjectCommand({ Bucket: storageBucket, Key: objectPath }));
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectPath }));
 }

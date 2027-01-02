@@ -33,7 +33,7 @@ async function bodyToBuffer(body: unknown): Promise<Buffer> {
 }
 
 async function main() {
-  const destinationBucket = process.env.AWS_S3_BUCKET || "assets";
+  const destinationBucket = process.env.AWS_S3_BUCKET || "documents";
   const destination = new S3Client({
     region: process.env.AWS_REGION || "us-east-1",
     endpoint: required("AWS_ENDPOINT_URL_S3"),
