@@ -10,6 +10,11 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(1).default("dev-refresh-secret"),
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
+  AWS_ENDPOINT_URL_S3: z.string().default(""),
+  AWS_ACCESS_KEY_ID: z.string().default(""),
+  AWS_SECRET_ACCESS_KEY: z.string().default(""),
+  AWS_REGION: z.string().default("us-east-1"),
+  AWS_S3_BUCKET: z.string().default("assets"),
   SUPABASE_URL: z.string().default(""),
   SUPABASE_SERVICE_ROLE_KEY: z.string().default(""),
   SUPABASE_STORAGE_BUCKET: z.string().default("tuition-files")

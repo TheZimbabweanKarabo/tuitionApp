@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { Alert, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import {
   Avatar,
   Button,
@@ -15,11 +16,58 @@ import { DueCountdown } from "../../../../../components/DueCountdown";
 import { useAuth } from "../../../../../context/AuthContext";
 import { useWorkspace, useWorkspaceSnapshot } from "../../../../../context/WorkspaceContext";
 import { useGoBack } from "../../../../../lib/navigation";
-import { colors, spacing, typography } from "../../../../../theme";
+import { colors, radius, spacing, typography } from "../../../../../theme";
 
-function localDateTimeInputValue(date = new Date()) {
+function defaultDueDate() {
+  const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function formatDateLabel(value: string) {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "Select new deadline";
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+function parseYmd(value: string) {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
+}
+function toIsoEndOfDay(value: string): string | null {
+  const p = parseYmd(value.trim());
+  if (!p) return null;
+  const date = new Date(p.year, p.month, p.day, 23, 59, 0, 0);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+function CalendarPicker({ value, onSelect, onClose }: { value: string; onSelect: (value: string) => void; onClose: () => void }) {
+  const selected = parseYmd(value);
+  const initial = selected ? new Date(selected.year, selected.month, 1) : new Date();
+  const [cursor, setCursor] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1));
+  const year = cursor.getFullYear();
+  const month = cursor.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = useMemo(() => { const out: Array<number | null> = []; for (let i=0;i<firstDay;i++) out.push(null); for (let d=1; d<=daysInMonth; d++) out.push(d); while(out.length%7!==0) out.push(null); return out; }, [firstDay, daysInMonth]);
+  const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const isSelected = (day: number) => selected && selected.year === year && selected.month === month && selected.day === day;
+  return (
+    <View>
+      <View style={styles.calendarHeader}>
+        <Pressable style={styles.calendarNav} onPress={() => setCursor(new Date(year, month - 1, 1))}><Ionicons name="chevron-back" size={18} color={colors.text} /></Pressable>
+        <Text style={styles.calendarTitle}>{monthLabel}</Text>
+        <Pressable style={styles.calendarNav} onPress={() => setCursor(new Date(year, month + 1, 1))}><Ionicons name="chevron-forward" size={18} color={colors.text} /></Pressable>
+      </View>
+      <View style={styles.weekRow}>{["Su","Mo","Tu","We","Th","Fr","Sa"].map((d) => <Text key={d} style={styles.weekDay}>{d}</Text>)}</View>
+      <View style={styles.daysGrid}>{cells.map((day, idx) => day ? (
+        <Pressable key={`${year}-${month}-${day}`} style={[styles.dayCell, isSelected(day) && styles.dayCellSelected]} onPress={() => onSelect(`${year}-${pad(month+1)}-${pad(day)}`)}>
+          <Text style={[styles.dayText, isSelected(day) && styles.dayTextSelected]}>{day}</Text>
+        </Pressable>
+      ) : <View key={`e-${idx}`} style={styles.dayCell} />)}</View>
+      <View style={styles.calendarActions}><Button label="Cancel" variant="ghost" size="sm" onPress={onClose} /></View>
+    </View>
+  );
 }
 
 export default function TeacherSubmissionsScreen() {
@@ -47,7 +95,8 @@ export default function TeacherSubmissionsScreen() {
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [extending, setExtending] = useState(false);
-  const [dueAtInput, setDueAtInput] = useState(localDateTimeInputValue(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+  const [dueAtInput, setDueAtInput] = useState(defaultDueDate());
+  const [duePickerOpen, setDuePickerOpen] = useState(false);
 
   if (!subject || !detail) {
     return (
@@ -77,12 +126,12 @@ export default function TeacherSubmissionsScreen() {
 
   const extendDeadline = async () => {
     if (!activeAccount) return;
-    const dueAt = new Date(dueAtInput);
-    if (Number.isNaN(dueAt.getTime())) { setNotice("Enter a valid new deadline."); return; }
+    const dueAtIso = toIsoEndOfDay(dueAtInput);
+    if (!dueAtIso) { setNotice("Select a valid new deadline."); return; }
     setExtending(true);
     setNotice(null);
     try {
-      await request(activeAccount.user.id, `/assignments/${assignmentId}/due-date`, { method: "PATCH", body: { dueAt: dueAt.toISOString() } });
+      await request(activeAccount.user.id, `/assignments/${assignmentId}/due-date`, { method: "PATCH", body: { dueAt: dueAtIso } });
       setNotice("Deadline updated.");
       await reload();
     } catch (error) {
@@ -141,8 +190,19 @@ export default function TeacherSubmissionsScreen() {
       {isPastDue ? (
         <Card style={styles.manageCard}>
           <Text style={styles.manageTitle}>Extend deadline</Text>
-          <Text style={styles.manageMeta}>This assignment is past due. Enter a new deadline (YYYY-MM-DDTHH:MM).</Text>
-          <TextInput style={styles.input} value={dueAtInput} onChangeText={setDueAtInput} placeholder="2026-06-10T23:59" autoCapitalize="none" />
+          <Text style={styles.manageMeta}>This assignment is past due. Pick a new deadline for the class.</Text>
+          <Pressable style={styles.datePickerButton} onPress={() => setDuePickerOpen(true)}>
+            <Ionicons name="calendar-outline" size={18} color={colors.muted} />
+            <Text style={styles.datePickerValue}>{formatDateLabel(dueAtInput)}</Text>
+            <Text style={styles.datePickerHint}>23:59</Text>
+          </Pressable>
+          <Modal visible={duePickerOpen} transparent animationType="fade" onRequestClose={() => setDuePickerOpen(false)}>
+            <View style={styles.modalBackdrop}>
+              <View style={styles.calendarCard}>
+                <CalendarPicker value={dueAtInput} onSelect={(value) => { setDueAtInput(value); setDuePickerOpen(false); }} onClose={() => setDuePickerOpen(false)} />
+              </View>
+            </View>
+          </Modal>
           <View style={styles.manageActions}>
             <Button label={extending ? "Saving…" : "Extend deadline"} size="sm" disabled={extending} onPress={() => void extendDeadline()} />
           </View>
@@ -217,4 +277,20 @@ const styles = StyleSheet.create({
   manageMeta: { ...typography.muted, fontSize: 12 },
   manageActions: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
   input: { minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, fontSize: 13, color: colors.text, backgroundColor: colors.surface },
+  datePickerButton: { minHeight: 46, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: "rgba(255,255,255,0.92)", paddingHorizontal: spacing.lg, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  datePickerValue: { ...typography.body, color: colors.text, flex: 1 },
+  datePickerHint: { ...typography.small, color: colors.muted },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.35)", alignItems: "center", justifyContent: "center", padding: spacing.xl },
+  calendarCard: { width: "100%", maxWidth: 360, backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
+  calendarHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
+  calendarNav: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceMuted },
+  calendarTitle: { ...typography.cardTitle, color: colors.text },
+  weekRow: { flexDirection: "row", marginBottom: spacing.xs },
+  weekDay: { width: "14.28%", textAlign: "center", ...typography.small, color: colors.muted, fontWeight: "700" },
+  daysGrid: { flexDirection: "row", flexWrap: "wrap" },
+  dayCell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: radius.md },
+  dayCellSelected: { backgroundColor: colors.indigo },
+  dayText: { ...typography.body, color: colors.text },
+  dayTextSelected: { color: colors.white, fontWeight: "700" },
+  calendarActions: { marginTop: spacing.md, alignItems: "flex-end" },
 });

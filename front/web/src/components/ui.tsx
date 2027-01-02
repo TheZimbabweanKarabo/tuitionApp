@@ -294,7 +294,7 @@ export interface FieldProps {
   helper?: string;
   textarea?: boolean;
   rows?: number;
-  type?: "text" | "email" | "password" | "number";
+  type?: "text" | "email" | "password" | "number" | "date" | "datetime-local";
   className?: string;
 }
 

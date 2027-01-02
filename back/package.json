@@ -11,6 +11,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:comments": "tsx src/db/seed-comments.ts",
+    "storage:migrate:neon": "tsx src/scripts/migrate-storage-to-neon.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit"

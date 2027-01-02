@@ -36,21 +36,21 @@ function parseMode(value: string | undefined): UploadMode {
 
 function defaultDueDate(): string {
   const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  return date.toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "numeric",
-  });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function toIsoDate(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
+  const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) {
+    const date = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 23, 59, 0, 0);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
   const us = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (us) {
-    const date = new Date(
-      Date.UTC(Number(us[3]), Number(us[1]) - 1, Number(us[2]), 23, 59),
-    );
+    const date = new Date(Number(us[3]), Number(us[1]) - 1, Number(us[2]), 23, 59, 0, 0);
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
   const date = new Date(trimmed);
@@ -246,7 +246,7 @@ function TeacherUploadForm({
       const dueAt = toIsoDate(dueDate);
       if (!dueAt) {
         setNotice({
-          text: "Enter a valid due date (MM/DD/YYYY).",
+          text: "Select a valid due date.",
           tone: "neutral",
         });
         return;
@@ -417,7 +417,8 @@ function TeacherUploadForm({
                 label="Due Date"
                 value={dueDate}
                 onChange={setDueDate}
-                placeholder="MM/DD/YYYY"
+                type="date"
+                helper="Select the due date (due at 23:59)."
               />
               <Field
                 label="Total Points"

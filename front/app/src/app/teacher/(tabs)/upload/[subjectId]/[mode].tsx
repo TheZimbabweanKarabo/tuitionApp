@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 type PickedFile = { name: string; uri: string; mimeType: string; size: number };
 import {
@@ -48,19 +48,88 @@ function parseMode(value?: string): UploadMode {
 
 function defaultDueDate() {
   const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  return `${String(date.getMonth() + 1).padStart(2, "0")}/${String(
-    date.getDate(),
-  ).padStart(2, "0")}/${date.getFullYear()}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+function formatDateLabel(value: string) {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "Select due date";
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+
+function parseYmd(value: string) {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
+}
+
+function CalendarPicker({ value, onSelect, onClose }: { value: string; onSelect: (value: string) => void; onClose: () => void }) {
+  const selected = parseYmd(value);
+  const initial = selected ? new Date(selected.year, selected.month, 1) : new Date();
+  const [cursor, setCursor] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1));
+  const year = cursor.getFullYear();
+  const month = cursor.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = useMemo(() => {
+    const out: Array<number | null> = [];
+    for (let i = 0; i < firstDay; i += 1) out.push(null);
+    for (let d = 1; d <= daysInMonth; d += 1) out.push(d);
+    while (out.length % 7 !== 0) out.push(null);
+    return out;
+  }, [firstDay, daysInMonth]);
+  const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const isSelected = (day: number) => selected && selected.year === year && selected.month === month && selected.day === day;
+  return (
+    <View>
+      <View style={styles.calendarHeader}>
+        <Pressable style={styles.calendarNav} onPress={() => setCursor(new Date(year, month - 1, 1))}>
+          <Ionicons name="chevron-back" size={18} color={colors.text} />
+        </Pressable>
+        <Text style={styles.calendarTitle}>{monthLabel}</Text>
+        <Pressable style={styles.calendarNav} onPress={() => setCursor(new Date(year, month + 1, 1))}>
+          <Ionicons name="chevron-forward" size={18} color={colors.text} />
+        </Pressable>
+      </View>
+      <View style={styles.weekRow}>
+        {["Su","Mo","Tu","We","Th","Fr","Sa"].map((d) => <Text key={d} style={styles.weekDay}>{d}</Text>)}
+      </View>
+      <View style={styles.daysGrid}>
+        {cells.map((day, idx) => {
+          if (!day) return <View key={`e-${idx}`} style={styles.dayCell} />;
+          const selectedDay = isSelected(day);
+          return (
+            <Pressable
+              key={`${year}-${month}-${day}`}
+              style={[styles.dayCell, selectedDay && styles.dayCellSelected]}
+              onPress={() => onSelect(`${year}-${pad(month + 1)}-${pad(day)}`)}
+            >
+              <Text style={[styles.dayText, selectedDay && styles.dayTextSelected]}>{day}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.calendarActions}>
+        <Button label="Cancel" variant="ghost" size="sm" onPress={onClose} />
+      </View>
+    </View>
+  );
+}
 function toIsoDate(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
+  const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) {
+    const date = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 23, 59, 0, 0);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
   const us = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (us) {
-    const date = new Date(
-      Date.UTC(Number(us[3]), Number(us[1]) - 1, Number(us[2]), 23, 59),
-    );
+    const date = new Date(Number(us[3]), Number(us[1]) - 1, Number(us[2]), 23, 59, 0, 0);
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
   const date = new Date(trimmed);
@@ -92,6 +161,7 @@ export default function TeacherUploadScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState(defaultDueDate);
+  const [duePickerOpen, setDuePickerOpen] = useState(false);
   const [points, setPoints] = useState("100");
   const [headline, setHeadline] = useState("");
   const [message, setMessage] = useState("");
@@ -275,7 +345,7 @@ export default function TeacherUploadScreen() {
       const dueAt = toIsoDate(dueDate);
       if (!dueAt) {
         setNotice({
-          text: "Enter a valid due date (MM/DD/YYYY).",
+          text: "Select a valid due date.",
           tone: "neutral",
         });
         return;
@@ -445,12 +515,26 @@ export default function TeacherUploadScreen() {
               placeholder="Outline submission guidelines, problem numbers, and grading criteria..."
               multiline
             />
-            <Field
-              label="Due Date"
-              value={dueDate}
-              onChangeText={setDueDate}
-              placeholder="MM/DD/YYYY"
-            />
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Due Date</Text>
+              <Pressable style={styles.datePickerButton} onPress={() => setDuePickerOpen(true)}>
+                <Ionicons name="calendar-outline" size={18} color={colors.muted} />
+                <Text style={styles.datePickerValue}>{formatDateLabel(dueDate)}</Text>
+                <Text style={styles.datePickerHint}>23:59</Text>
+              </Pressable>
+              <Text style={styles.helperText}>Select the due date from the calendar.</Text>
+            </View>
+            <Modal visible={duePickerOpen} transparent animationType="fade" onRequestClose={() => setDuePickerOpen(false)}>
+              <View style={styles.modalBackdrop}>
+                <View style={styles.calendarCard}>
+                  <CalendarPicker
+                    value={dueDate}
+                    onSelect={(value) => { setDueDate(value); setDuePickerOpen(false); }}
+                    onClose={() => setDuePickerOpen(false)}
+                  />
+                </View>
+              </View>
+            </Modal>
             <Field
               label="Total Points"
               value={points}
@@ -620,4 +704,46 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: spacing.xs,
   },
+  field: { gap: spacing.sm },
+  datePickerButton: {
+    minHeight: 48,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    paddingHorizontal: spacing.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  datePickerValue: { ...typography.body, color: colors.text, flex: 1 },
+  datePickerHint: { ...typography.small, color: colors.muted },
+  helperText: { ...typography.small, color: colors.muted },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15,23,42,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.xl,
+  },
+  calendarCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  calendarHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
+  calendarNav: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceMuted },
+  calendarTitle: { ...typography.cardTitle, color: colors.text },
+  weekRow: { flexDirection: "row", marginBottom: spacing.xs },
+  weekDay: { width: "14.28%", textAlign: "center", ...typography.small, color: colors.muted, fontWeight: "700" },
+  daysGrid: { flexDirection: "row", flexWrap: "wrap" },
+  dayCell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: radius.md },
+  dayCellSelected: { backgroundColor: colors.indigo },
+  dayText: { ...typography.body, color: colors.text },
+  dayTextSelected: { color: colors.white, fontWeight: "700" },
+  calendarActions: { marginTop: spacing.md, alignItems: "flex-end" },
 });

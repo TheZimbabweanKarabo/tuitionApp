@@ -486,8 +486,9 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
       };
       if (auth.role === "student") studentAssignments.push(item);
 
-      const attachmentName = file?.originalName ?? `${assessment.title.replace(/\s+/g, "_")}.pdf`;
-      const attachmentSize = formatSize(file?.sizeBytes);
+      const hasAttachment = Boolean(detail.attachmentFileId && file);
+      const attachmentName = file?.originalName ?? (detail.attachmentFileId ? "Attached file unavailable" : "No attachment uploaded");
+      const attachmentSize = file ? formatSize(file.sizeBytes) : "No file attached";
       assignmentDetailsById[assessment.id] = {
         id: assessment.id,
         subjectId: instance.id,
@@ -497,10 +498,10 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
         dueLine: `${dueLabel} • ${assessment.maxScore} pts`,
         points: assessment.maxScore,
         statusLabel: status === "submitted" ? "Submitted" : status === "past-due" ? "Past Due" : "Pending",
-        instructions: detail.instructions ?? "Review the lesson notes, complete every question in the attached worksheet, and upload one clear PDF with your worked solutions.",
+        instructions: detail.instructions ?? "Review the lesson notes and complete the assignment. Upload one clear PDF with your worked solutions.",
         attachmentName,
         attachmentMeta: attachmentSize,
-        attachmentOwner: subject.teacher,
+        attachmentOwner: hasAttachment ? subject.teacher : "No file uploaded",
         attachmentSize,
         attachmentFileId: detail.attachmentFileId ?? null
       };

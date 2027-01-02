@@ -184,28 +184,32 @@ export default function StudentAssignmentScreen() {
           </View>
           <View style={styles.attachmentCopy}>
             <Text style={styles.attachmentName} numberOfLines={2}>
-              {detail.attachmentName}
+              {detail.attachmentFileId ? detail.attachmentName : "No attachment uploaded"}
             </Text>
             <Text style={styles.attachmentMeta}>
-              {detail.attachmentMeta} • {detail.attachmentOwner}
+              {detail.attachmentFileId
+                ? `${detail.attachmentMeta} • ${detail.attachmentOwner}`
+                : "Your teacher did not attach a file to this assignment."}
             </Text>
           </View>
-          <Button
-            label="Download"
-            size="sm"
-            variant="secondary"
-            icon="download-outline"
-            disabled={locked || !detail.attachmentFileId}
-            onPress={async () => {
-              if (!detail.attachmentFileId) return;
-              try {
-                const data = await request<{ url: string }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
-                await Linking.openURL(data.url);
-              } catch (error) {
-                setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
-              }
-            }}
-          />
+          {detail.attachmentFileId ? (
+            <Button
+              label="Download"
+              size="sm"
+              variant="secondary"
+              icon="download-outline"
+              disabled={locked}
+              onPress={async () => {
+                if (!detail.attachmentFileId) return;
+                try {
+                  const data = await request<{ url: string }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
+                  await Linking.openURL(data.url);
+                } catch (error) {
+                  setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
+                }
+              }}
+            />
+          ) : null}
         </Card>
       </Card>
 

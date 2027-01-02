@@ -10,7 +10,7 @@ import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { assertCanViewInstance, assertTeacherAssigned, getInstanceOrThrow } from "../../lib/access.js";
 import { env } from "../../config/env.js";
-import { requireSupabase } from "../../storage/supabase.js";
+import { createSignedDownloadUrl, createSignedUploadUrl, deleteStoredObject, storageBucket } from "../../storage/s3.js";
 import { logActivity } from "../../lib/activity.js";
 
 export const contentRouter = Router();
@@ -56,22 +56,19 @@ contentRouter.post("/files/upload-url", asyncHandler(async (req, res) => {
 
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const objectPath = `${input.purpose}/${req.auth!.id}/${Date.now()}-${randomUUID()}-${safeName}`;
-  const supabase = requireSupabase();
-  const { data, error } = await supabase.storage.from(env.SUPABASE_STORAGE_BUCKET).createSignedUploadUrl(objectPath);
-  if (error || !data) throw badRequest(`Could not create upload URL: ${error?.message ?? "unknown error"}`);
+  const signedUrl = await createSignedUploadUrl(objectPath, input.mimeType);
 
   res.json({
-    bucket: env.SUPABASE_STORAGE_BUCKET,
+    bucket: storageBucket,
     objectPath,
-    token: data.token,
-    signedUrl: data.signedUrl
+    signedUrl
   });
 }));
 
 contentRouter.post("/files", asyncHandler(async (req, res) => {
   const input = registerFileSchema.parse(req.body);
   const [file] = await db.insert(storedFiles).values({
-    bucket: input.bucket ?? env.SUPABASE_STORAGE_BUCKET,
+    bucket: input.bucket ?? storageBucket,
     objectPath: input.objectPath,
     originalName: input.originalName,
     mimeType: input.mimeType,
@@ -135,18 +132,18 @@ async function deleteStoredFileIfUnreferenced(fileId: string) {
   const [assignRef] = await db.select({ id: assignmentDetails.assessmentId }).from(assignmentDetails).where(eq(assignmentDetails.attachmentFileId, fileId)).limit(1);
   const [subRef] = await db.select({ id: assignmentSubmissions.id }).from(assignmentSubmissions).where(eq(assignmentSubmissions.fileId, fileId)).limit(1);
   if (matRef || assignRef || subRef) return;
-  const supabase = requireSupabase();
-  const { error } = await supabase.storage.from(file.bucket).remove([file.objectPath]);
-  if (error) throw badRequest(`Could not delete file from storage: ${error.message}`);
+  try {
+    await deleteStoredObject(file.objectPath);
+  } catch (error) {
+    throw badRequest(`Could not delete file from storage: ${error instanceof Error ? error.message : "unknown error"}`);
+  }
   await db.delete(storedFiles).where(eq(storedFiles.id, fileId));
 }
 
 contentRouter.get("/files/:id/download", asyncHandler(async (req, res) => {
   const { file } = await assertFileReadable(param(req.params.id), req.auth!);
-  const supabase = requireSupabase();
-  const { data, error } = await supabase.storage.from(file.bucket).createSignedUrl(file.objectPath, 60 * 10, { download: file.originalName });
-  if (error || !data) throw badRequest(`Could not create download URL: ${error?.message ?? "unknown error"}`);
-  res.json({ url: data.signedUrl, file });
+  const url = await createSignedDownloadUrl(file.objectPath, file.originalName);
+  res.json({ url, file });
 }));
 
 contentRouter.delete("/files/:id", asyncHandler(async (req, res) => {

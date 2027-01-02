@@ -187,27 +187,33 @@ export default function StudentAssignmentPage() {
               <FileText size={20} strokeWidth={2} />
             </span>
             <div className={styles.attachmentCopy}>
-              <p className={styles.attachmentName}>{detail.attachmentName}</p>
+              <p className={styles.attachmentName}>
+                {detail.attachmentFileId ? detail.attachmentName : "No attachment uploaded"}
+              </p>
               <p className={styles.attachmentMeta}>
-                {detail.attachmentSize} • {detail.attachmentOwner}
+                {detail.attachmentFileId
+                  ? `${detail.attachmentSize} • ${detail.attachmentOwner}`
+                  : "Your teacher did not attach a file to this assignment."}
               </p>
             </div>
-            <Button
-              label="Download"
-              icon={Download}
-              size="sm"
-              variant="secondary"
-              disabled={locked || !detail.attachmentFileId}
-              onClick={async () => {
-                if (!activeAccount || !detail.attachmentFileId) return;
-                try {
-                  const data = await request<{ url: string; file: { originalName: string } }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
-                  window.open(data.url, "_blank", "noopener,noreferrer");
-                } catch (error) {
-                  setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
-                }
-              }}
-            />
+            {detail.attachmentFileId ? (
+              <Button
+                label="Download"
+                icon={Download}
+                size="sm"
+                variant="secondary"
+                disabled={locked}
+                onClick={async () => {
+                  if (!activeAccount) return;
+                  try {
+                    const data = await request<{ url: string; file: { originalName: string } }>(activeAccount.user.id, `/files/${detail.attachmentFileId}/download`);
+                    window.open(data.url, "_blank", "noopener,noreferrer");
+                  } catch (error) {
+                    setNotice({ text: error instanceof Error ? error.message : "Could not download attachment.", tone: "neutral" });
+                  }
+                }}
+              />
+            ) : null}
           </div>
         </Card>
 
