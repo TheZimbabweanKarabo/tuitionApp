@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   ListChecks,
   LogOut,
+  MessageSquare,
   RefreshCw,
   Settings,
   Users,
@@ -54,6 +55,7 @@ function getNavItems(role: DemoRole, snapshot: WorkspaceSnapshot | null): NavIte
       label: "Assign teachers & students",
       icon: ClipboardCheck,
     },
+    { to: "/admin/comments", label: "Comments", icon: MessageSquare },
     { to: "/admin/profiles/new", label: "Create profile", icon: Settings },
   ];
 }

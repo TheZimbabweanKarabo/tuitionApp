@@ -25,6 +25,7 @@ import AdminAssignPage from "./pages/admin/AdminAssignPage";
 import AdminPeoplePage from "./pages/admin/AdminPeoplePage";
 import AdminCreateProfilePage from "./pages/admin/AdminCreateProfilePage";
 import AdminManageProfilePage from "./pages/admin/AdminManageProfilePage";
+import AdminCommentsPage from "./pages/admin/AdminCommentsPage";
 
 function HomeRedirect() {
   const { activeAccount } = useAuth();
@@ -115,6 +116,7 @@ export default function App() {
               element={<AdminAssignPage />}
             />
             <Route path="people" element={<AdminPeoplePage />} />
+            <Route path="comments" element={<AdminCommentsPage />} />
             <Route
               path="profiles/new"
               element={<AdminCreateProfilePage />}

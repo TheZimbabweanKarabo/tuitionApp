@@ -55,8 +55,6 @@ function AdminAssignContent({ subject }: { subject: SubjectInstance }) {
   const initialEnrolledIds = ((snapshot.enrollmentsBySubject ?? {})[subject.id] ?? []).map(
     (enrollment) => enrollment.studentId,
   );
-  const comments = (snapshot.subjectCommentsBySubject ?? {})[subject.id] ?? [];
-
   const [selectedTeacherId, setSelectedTeacherId] = useState(
     subject.teacherId || facultyDirectory[0]?.id || "",
   );
@@ -71,21 +69,6 @@ function AdminAssignContent({ subject }: { subject: SubjectInstance }) {
     facultyDirectory.find((person) => person.id === selectedTeacherId) ??
     facultyDirectory[0];
   const enrollmentCount = enrolledIds.size;
-  const enrollmentRows = (snapshot.enrollmentsBySubject ?? {})[subject.id] ?? [];
-  const commentRows = comments.length
-    ? comments
-    : enrollmentRows.map((enrollment) => {
-        const student = studentDirectory.find((person) => person.id === enrollment.studentId);
-        return {
-          enrollmentId: enrollment.id,
-          studentId: enrollment.studentId,
-          studentName: student?.name ?? "Student",
-          directoryId: student?.directoryId ?? "—",
-          comment: null,
-          authorName: null,
-          updatedAt: null
-        };
-      });
 
   const filteredStudents = studentDirectory.filter((student) =>
     `${student.name} ${student.directoryId} ${student.form} ${student.email}`
@@ -300,33 +283,6 @@ function AdminAssignContent({ subject }: { subject: SubjectInstance }) {
         </Card>
       </div>
 
-      <Card className={styles.panel}>
-        <div className={styles.panelHeader}>
-          <div className={styles.panelHeaderText}>
-            <h2 className={styles.panelTitle}>Student Comments</h2>
-            <p className={styles.panelSub}>
-              Teacher comments for {subject.displayName}. Visible to the student, assigned teachers, and admins.
-            </p>
-          </div>
-        </div>
-        {enrollmentCount > 0 ? (
-          <div className={styles.commentList}>
-            {commentRows.map((comment) => (
-              <div key={comment.enrollmentId} className={styles.commentRow}>
-                <div className={styles.commentCopy}>
-                  <p className={styles.commentName}>{comment.studentName}</p>
-                  <p className={styles.commentMeta}>ID #{comment.directoryId}{comment.authorName ? ` • Last by ${comment.authorName}` : ""}</p>
-                </div>
-                <p className={comment.comment ? styles.commentText : styles.commentEmpty}>
-                  {comment.comment ?? "No comment yet."}
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState icon={Search} title="No enrolled students" message="Enroll students before adding subject comments." />
-        )}
-      </Card>
     </div>
   );
 }
